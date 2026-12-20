@@ -1,0 +1,4 @@
+# Visual-C++-Laufzeit statisch einbinden, damit die Exe ohne
+# "VCRUNTIME140.dll"-Fehler auf jedem Windows läuft (keine Redistributable nötig).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -1,0 +1,156 @@
+![SelbstSchutz](resources/banner-2000x160.png)
+
+# SelbstSchutz
+
+Ein kleines Windows-Tool mit Oberfläche, das für ausgewählte Konten das Starten
+von heruntergeladenen Programmen sperrt. Gedacht für Familien-PCs: Ein
+eingeschränktes Konto darf nur noch installierte Software starten (plus Ausnahmen wie Teams
+und Zoom). Eine `setup.exe` aus dem Download-Ordner, eine `.exe` im ZIP-Anhang oder
+auf dem USB-Stick wird blockiert.
+
+Technisch nutzt das Tool **AppLocker**. Die Regeln werden über die MDM-WMI-Bridge
+gesetzt (`root\cimv2\mdm\dmmap`, AppLocker-CSP). Dadurch klappt es auch unter
+**Windows 11 Home**, wo es keinen Richtlinien-Editor gibt.
+
+Die Oberfläche besteht aus nativen Windows-Steuerelementen (Win32 über
+`native-windows-gui`). Windows zeichnet sie selbst, wie jeden Systemdialog. Es braucht
+also keine Grafikkarte, kein OpenGL und kein DirectX. Das Tool läuft in jeder VM,
+per Remotedesktop und auf jedem PC. Die Visual-C++-Laufzeit ist fest eingebunden
+(`.cargo/config.toml`), es muss nichts nachinstalliert werden.
+
+> **Status:** Erstversion. Die Kernlogik (Regelerzeugung, Ereignis-Parser,
+> Konfiguration) ist mit Unit-Tests abgedeckt. Das Anwenden der Regeln unter
+> Windows 11 Home ist noch nicht in der Praxis bestätigt. Bitte zuerst in einer VM testen.
+
+## Funktionen
+
+- **Konten:** Konto auswählen und „Einschränken“ klicken. Admins sind nie eingeschränkt.
+- **Audit-Modus:** Es wird nur protokolliert, was blockiert würde. Ideal für die ersten Tage.
+- **Scharf schalten:** Nicht erlaubte Programme, Installer (MSI) und Skripte werden blockiert.
+- **Audit-Ansicht:** Zeigt blockierte Starts (Datei, Konto, Herausgeber). Freigabe mit einem Klick:
+  - *Herausgeber + Produkt*: signierte Software inkl. künftiger Updates (empfohlen)
+  - *Herausgeber (alles)*: alles von diesem Hersteller (bei Microsoft & Co. zu breit)
+  - *Nur diese Datei*: genau diese Version, per Hash
+- **Ausnahmen:** Vorlagen für alle Microsoft-Produkte und Zoom, Liste aller Freigaben, Pfadregeln für Fortgeschrittene.
+- **Im eingeschränkten Konto nutzbar:** Das Tool verlangt Adminrechte. Beim Start fragt Windows nach
+  einem Admin-Passwort. Danach erkennt das Tool, wer gerade angemeldet ist, und filtert
+  die Audit-Ansicht auf dieses Konto. Mit „Neue Freigaben sofort anwenden“ ist eine Freigabe in
+  wenigen Sekunden aktiv, ohne dass du das Konto wechseln musst.
+
+## Bauen
+
+Voraussetzungen auf einem Windows-Rechner:
+
+1. Rust mit MSVC-Toolchain: <https://rustup.rs> (installiert bei Bedarf die „Visual Studio Build Tools“)
+2. Im Projektordner:
+
+```powershell
+cargo test            # Unit-Tests der Kernlogik
+cargo build --release
+```
+
+Ergebnis: `target\release\selbstschutz.exe` (eine Datei, keine Laufzeitabhängigkeiten).
+
+## Installieren
+
+Das Programm **muss** in einem Ordner liegen, in den nur Admins schreiben dürfen, sonst würde es
+im eingeschränkten Konto selbst blockiert bzw. könnte manipuliert werden:
+
+```powershell
+# PowerShell als Administrator
+New-Item -ItemType Directory -Force "C:\Program Files\SelbstSchutz" | Out-Null
+Copy-Item .\target\release\selbstschutz.exe "C:\Program Files\SelbstSchutz\"
+```
+
+Eine Verknüpfung für alle Konten im Startmenü:
+`C:\ProgramData\Microsoft\Windows\Start Menu\Programs\SelbstSchutz.lnk` → Ziel `C:\Program Files\SelbstSchutz\selbstschutz.exe`.
+
+Im selben Ordner legt das Tool auch seine Konfiguration (`config.txt`), die erzeugten Regeln
+(`staging\*.xml`), das SYSTEM-Skript (`apply.ps1`) und das Protokoll des letzten Laufs (`last-run.log`) ab.
+
+## Empfohlener Ablauf
+
+1. **Das Konto auf „Standardbenutzer“ stellen** (Einstellungen → Konten → Andere Benutzer →
+   Kontotyp ändern). Ein Administrator kann die Sperre per Rechteerhöhung umgehen.
+2. Tool starten → Reiter **Konten** → das Konto auswählen → **Einschränken**.
+3. **Audit-Modus anwenden.** Das Konto ein paar Tage ganz normal benutzen.
+4. Reiter **Audit** → gewollte Programme (Zoom, Druckertool, …) erlauben. Unbekanntes aus
+   Downloads/Temp **nicht** erlauben.
+5. **Scharf schalten.**
+6. Später, wenn etwas blockiert wird: Im eingeschränkten Konto das Tool starten, Admin-Passwort
+   eingeben, im Reiter Audit freigeben, fertig.
+
+Tipp: Zoom am besten als „Zoom Workplace für alle Benutzer“ (MSI, nach `C:\Program Files`) installieren,
+dann braucht es keine Ausnahme. Die neue Teams-App ist ein MSIX-Paket und läuft über die App-Paket-Regel.
+
+## Testen in einer VM
+
+Windows 11 Home hat kein Hyper-V. Nimm VirtualBox oder VMware Workstation (für privat kostenlos) mit
+einer Windows-11-Home-ISO. Dort ein Admin- und ein Standardkonto anlegen und durchspielen:
+
+- Audit-Modus → im Standardkonto `notepad.exe` (muss gehen) und eine kopierte Exe in Downloads starten
+  → im Tool unter Audit muss sie als „würde blockiert“ auftauchen.
+- Scharf schalten → dieselbe Exe muss mit „Diese App wurde von Ihrem Systemadministrator blockiert“ scheitern.
+- Freigeben per Hash → Exe startet wieder.
+- Schutz entfernen → alles wieder wie vorher.
+- Nach einem Neustart prüfen, ob die Regeln noch greifen.
+
+## Notfall: Schutz entfernen
+
+- Normalerweise: Tool starten → **Schutz entfernen**.
+- Admins sind nie eingeschränkt. Du kannst dich also jederzeit mit deinem Konto anmelden.
+- Falls das Tool selbst nicht mehr startet: PowerShell als Administrator:
+
+```powershell
+schtasks /Create /TN SelbstSchutz-Remove /SC ONCE /ST 00:00 /RU SYSTEM /F `
+  /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \`"C:\Program Files\SelbstSchutz\apply.ps1\`" -Action Remove"
+schtasks /Run /TN SelbstSchutz-Remove
+# ein paar Sekunden warten, dann:
+schtasks /Delete /TN SelbstSchutz-Remove /F
+```
+
+## Was die Regeln genau tun
+
+| Sammlung | Jeder (S-1-1-0) | Admins & nicht eingeschränkte Konten |
+|---|---|---|
+| Programme (EXE) | `%WINDIR%\*` (ohne beschreibbare Unterordner und LOLBins), `%PROGRAMFILES%\*`, Ausnahmen | alles |
+| Installer (MSI) | `%WINDIR%\Installer\*` (Reparaturen/Updates), Ausnahmen | alles |
+| Skripte | `%WINDIR%\*` (ohne beschreibbare Unterordner), `%PROGRAMFILES%\*`, Ausnahmen | alles |
+| App-Pakete | alle signierten Pakete (Store-Apps, neues Teams) | – |
+
+- Nicht eingeschränkte Konten bekommen eine eigene Regel über ihre SID. Das ist nötig, weil ein
+  Admin ohne Rechteerhöhung die Administratorengruppe nur als „deny-only“ im Token trägt.
+- **Neu angelegte Konten sind automatisch eingeschränkt**, bis du die Regeln erneut anwendest.
+- Gesperrte „LOLBins“ (abschaltbar): mshta, wscript, cscript, cmstp, regsvr32, MSBuild,
+  InstallUtil, RegAsm, RegSvcs. Sie bleiben auch trotz der Microsoft-Vorlage gesperrt.
+- Die Microsoft-Vorlage erlaubt alle von Microsoft signierten Programme und MSI-Installer, egal in welchem
+  Ordner. Signierte Skripte gehören nicht dazu.
+- Die beiden AppLocker-Ereignisprotokolle werden auf je 16 MB vergrößert. Es sind Ringpuffer: Sind sie
+  voll, überschreibt Windows die ältesten Einträge. Aufräumen ist nicht nötig.
+- Die Regeln liegen in einer eigenen Gruppe `SelbstSchutz`. Andere AppLocker-Gruppen bleiben unangetastet.
+
+## Grenzen und Risiken
+
+- **Windows 11 Home ist für den AppLocker-CSP nicht offiziell dokumentiert.** Die Methode ist von der
+  Community (u. a. dem Entwickler von Hard_Configurator) getestet. Ein Windows-Update könnte sie brechen.
+  Darum nach großen Feature-Updates kurz testen. Microsoft entwickelt AppLocker nicht weiter, unterstützt es aber.
+- Geschützt ist nur das **Starten** von EXE/MSI/Skripten. Phishing im Browser, gestohlene Passwörter oder
+  Makros in Office-Dokumenten fängt das nicht ab. Bitte SmartScreen und Defender eingeschaltet lassen.
+- Bereits installierte Interpreter (z. B. Python unter `C:\Program Files`) können weiterhin Skripte
+  ausführen. Auf einem Familien-PC meist kein Thema.
+- DLL-Regeln sind bewusst aus (Performance, Stabilität).
+- Store-Apps bleiben erlaubt. Sie sind von Microsoft geprüft und laufen in einer Sandbox.
+
+## Projektstruktur
+
+```
+src/main.rs     Oberfläche (native Win32-Steuerelemente)
+src/banner.rs   Banner oben im Fenster, skaliert mit der Fensterbreite (resources/banner-2000x160.png)
+src/lib.rs      Bindet die Kernmodule ein (Tests laufen ohne Admin-Manifest)
+src/policy.rs   Konfiguration + AppLocker-XML-Erzeugung (nur std, getestet)
+src/events.rs   Auswertung der AppLocker-Ereignisse 8003/8004/8006/8007 (nur std, getestet)
+src/system.rs   PowerShell/schtasks/wevtutil-Aufrufe, Konten, Anwenden als SYSTEM
+src/apply.ps1   Wird als SYSTEM ausgeführt und schreibt die Regeln in die MDM-WMI-Bridge
+vendor/         native-windows-gui 1.0.13 mit korrigiertem GDI-Handle-Leck (siehe Cargo.toml)
+build.rs        Bettet das Manifest „requireAdministrator“ ein
+```

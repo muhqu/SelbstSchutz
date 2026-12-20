@@ -1,0 +1,35 @@
+[package]
+name = "selbstschutz"
+version = "0.1.0"
+edition = "2021"
+description = "Sperrt heruntergeladene Programme für ausgewählte Windows-Konten (AppLocker, auch unter Windows 11 Home)"
+license = "MIT"
+
+[lib]
+name = "selbstschutz"
+path = "src/lib.rs"
+
+# Die Programm-Exe enthält das Admin-Manifest und kann daher nicht als
+# Test-Exe gestartet werden. Alle Tests liegen in der Bibliothek.
+[[bin]]
+name = "selbstschutz"
+path = "src/main.rs"
+test = false
+
+# Oberfläche aus nativen Windows-Steuerelementen (Win32). Windows zeichnet sie
+# selbst – keine Grafikkarte, kein OpenGL/DirectX nötig.
+[target.'cfg(windows)'.dependencies]
+native-windows-gui = { version = "1.0.13", default-features = false, features = ["list-view", "tabs", "notice", "status-bar", "high-dpi", "image-decoder"] }
+
+# Lokale Kopie von 1.0.13 mit einer Korrektur in src/win32/high_dpi.rs: Das Original
+# gibt ein GDI-Handle nicht frei und stürzt nach einigen Sekunden Fenster-Ziehen ab.
+[patch.crates-io]
+native-windows-gui = { path = "vendor/native-windows-gui" }
+
+[build-dependencies]
+embed-manifest = "1.4"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
