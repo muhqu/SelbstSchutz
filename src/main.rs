@@ -39,10 +39,11 @@ mod gui {
     use crate::{banner, dpi};
     use native_windows_gui as nwg;
     use selbstschutz::events::EventGroup;
-    use selbstschutz::policy::{self, AllowRule, Collection, Config, ExceptionKind, Mode};
+    use selbstschutz::policy::{self, AllowRule, Collection, Config, ExceptionKind, Mode, RuleSet};
     use selbstschutz::system::{self, LocalUser};
     use selbstschutz::{t, tf};
     use std::cell::RefCell;
+    use std::path::PathBuf;
     use std::rc::Rc;
     use std::sync::mpsc::{channel, Receiver, Sender};
 
@@ -105,6 +106,8 @@ mod gui {
         lv_exc: nwg::ListView,
         btn_exc_remove: nwg::Button,
         btn_presets: nwg::Button,
+        btn_export: nwg::Button,
+        btn_import: nwg::Button,
         lbl_path: nwg::Label,
         txt_path_label: nwg::TextInput,
         txt_path: nwg::TextInput,
@@ -335,6 +338,8 @@ mod gui {
             .position((180, 400))
             .size((300, 32))
             .build(&mut c.btn_presets)?;
+        nwg::Button::builder().parent(&c.tab_exceptions).text(t!(de: "Exportieren …", en: "Export …")).position((440, 400)).size((130, 32)).build(&mut c.btn_export)?;
+        nwg::Button::builder().parent(&c.tab_exceptions).text(t!(de: "Importieren …", en: "Import …")).position((580, 400)).size((130, 32)).build(&mut c.btn_import)?;
         nwg::Label::builder()
             .parent(&c.tab_exceptions)
             .text(t!(
@@ -565,6 +570,10 @@ mod gui {
                 if added > 0 {
                     self.changed();
                 }
+            } else if h == &c.btn_export {
+                self.export_rules();
+            } else if h == &c.btn_import {
+                self.import_rules();
             } else if h == &c.btn_path_add {
                 self.add_path_rule();
             } else if h == &c.chk_only_session || h == &c.chk_hide_covered {
@@ -812,9 +821,7 @@ mod gui {
                 self.status_err(t!(de: "Bitte einen Pfad eingeben.", en: "Please enter a path."));
                 return;
             }
-            let upper = path.to_uppercase();
-            if upper == "*" || upper.contains("\\USERS\\") || upper.contains("%OSDRIVE%\\USERS") || upper.contains("APPDATA") || upper.contains("DOWNLOADS")
-            {
+            if policy::is_user_area_path(&path) {
                 self.error(t!(
                     de: "Dieser Pfad liegt im Benutzerbereich. Eine Pfadregel dort würde den Schutz aushebeln.",
                     en: "This path is in a user-writable area. A path rule there would defeat the protection."
@@ -842,6 +849,92 @@ mod gui {
                 self.changed();
             } else {
                 self.status_ok(t!(de: "Diese Pfadregel gibt es schon.", en: "This path rule already exists."));
+            }
+        }
+
+        /// Zeigt den Dateidialog. `None`, wenn abgebrochen wurde.
+        fn choose_rule_file(&self, action: nwg::FileDialogAction, title: &str) -> Option<PathBuf> {
+            let mut dialog = nwg::FileDialog::default();
+            let built = nwg::FileDialog::builder()
+                .title(title)
+                .action(action)
+                .filters(t!(de: "SelbstSchutz-Regeln(*.txt)|Alle Dateien(*.*)", en: "SelbstSchutz rules(*.txt)|All files(*.*)"))
+                .build(&mut dialog);
+            if let Err(e) = built {
+                self.error(&e.to_string());
+                return None;
+            }
+            if action == nwg::FileDialogAction::Save {
+                dialog.set_default_name(t!(de: "SelbstSchutz-Regeln.txt", en: "SelbstSchutz-rules.txt"), "txt");
+            }
+            if !dialog.run(Some(&self.c.window)) {
+                return None;
+            }
+            match dialog.get_selected_item() {
+                Ok(path) => Some(path.into()),
+                Err(e) => {
+                    self.error(&e.to_string());
+                    None
+                }
+            }
+        }
+
+        fn export_rules(&self) {
+            let Some(path) = self.choose_rule_file(nwg::FileDialogAction::Save, t!(de: "Regeln exportieren", en: "Export rules")) else { return };
+            let rules = RuleSet::from_config(&self.state.borrow().cfg);
+            match system::export_rules(&path, &rules) {
+                Ok(()) => self.status_ok(&tf!(de: "{} Ausnahme(n) exportiert: {}", en: "{} exception(s) exported: {}", rules.exceptions.len(), path.display())),
+                Err(e) => self.error(&e),
+            }
+        }
+
+        fn import_rules(&self) {
+            let Some(path) = self.choose_rule_file(nwg::FileDialogAction::Open, t!(de: "Regeln importieren", en: "Import rules")) else { return };
+            let rules = match system::import_rules(&path) {
+                Ok(r) => r,
+                Err(e) => {
+                    self.error(&e);
+                    return;
+                }
+            };
+            let text = tf!(
+                de: "Die Datei enthält {} Ausnahme(n). Importiere nur Dateien, denen du vertraust.\r\n\r\n\
+                     Vorhandene Regeln durch die Datei ersetzen?\r\n\r\n\
+                     Ja: Ausnahmen und die Einstellung für missbrauchbare Bordmittel sind danach wie in der Datei.\r\n\
+                     Nein: Nur fehlende Ausnahmen ergänzen, alles andere bleibt.",
+                en: "The file contains {} exception(s). Only import files you trust.\r\n\r\n\
+                     Replace the existing rules with the file?\r\n\r\n\
+                     Yes: The exceptions and the setting for abusable Windows tools will be the same as in the file.\r\n\
+                     No: Only add missing exceptions and keep everything else.",
+                rules.exceptions.len()
+            );
+            let params = nwg::MessageParams {
+                title: t!(de: "Regeln importieren", en: "Import rules"),
+                content: &text,
+                buttons: nwg::MessageButtons::YesNoCancel,
+                icons: nwg::MessageIcons::Question,
+            };
+            let replace = match nwg::modal_message(&self.c.window, &params) {
+                nwg::MessageChoice::Yes => true,
+                nwg::MessageChoice::No => false,
+                _ => return,
+            };
+            let changed = {
+                let mut s = self.state.borrow_mut();
+                if replace {
+                    let differs = RuleSet::from_config(&s.cfg) != rules;
+                    s.cfg.exceptions = rules.exceptions;
+                    s.cfg.block_lolbins = rules.block_lolbins;
+                    differs
+                } else {
+                    rules.exceptions.into_iter().filter(|r| s.cfg.add_exception(r.clone())).count() > 0
+                }
+            };
+            if changed {
+                self.status_ok(t!(de: "Regeln importiert.", en: "Rules imported."));
+                self.changed();
+            } else {
+                self.status_ok(t!(de: "Alle Regeln aus der Datei sind schon vorhanden.", en: "All rules in the file already exist."));
             }
         }
 
@@ -1215,7 +1308,9 @@ mod gui {
             place!(c.lv_exc, 10, 10, full, (ih - 160).max(80));
             let ey = ih - 140;
             place!(c.btn_exc_remove, 10, ey, 160, 32);
-            place!(c.btn_presets, 180, ey, 300, 32);
+            place!(c.btn_presets, 180, ey, 250, 32);
+            place!(c.btn_export, 440, ey, 130, 32);
+            place!(c.btn_import, 580, ey, 130, 32);
             place!(c.lbl_path, 10, ey + 44, full, 22);
             place!(c.txt_path_label, 10, ey + 68, 220, 26);
             place!(c.txt_path, 240, ey + 68, (iw - 400).max(100), 26);

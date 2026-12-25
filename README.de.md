@@ -46,6 +46,7 @@ Ich habe SelbstSchutz geschrieben, um meine Familie davor zu schützen.
   einem Admin-Passwort. Danach erkennt das Tool, wer gerade angemeldet ist, und filtert
   die Audit-Ansicht auf dieses Konto. Mit „Neue Freigaben sofort anwenden“ ist eine Freigabe in
   wenigen Sekunden aktiv, ohne dass du das Konto wechseln musst.
+- **Regeln exportieren und importieren:** Mehrere Familien-PCs mit einer einzigen Datei gleich einrichten.
 
 ## Sprache
 
@@ -172,6 +173,20 @@ In `C:\Program Files\SelbstSchutz` legt das Tool auch seine Konfiguration (`conf
 
 Tipp: Zoom am besten als „Zoom Workplace für alle Benutzer“ (MSI, nach `C:\Program Files`) installieren,
 dann braucht es keine Ausnahme. Die neue Teams-App ist ein MSIX-Paket und läuft über die App-Paket-Regel.
+
+## Gleiche Regeln auf mehreren PCs
+
+1. Auf dem fertig eingerichteten PC: Reiter **Ausnahmen** → **Exportieren …** und die Datei speichern, zum Beispiel
+   auf einem USB-Stick.
+2. Auf dem anderen PC: Reiter **Ausnahmen** → **Importieren …** und die Datei auswählen. **Ja** ersetzt die
+   vorhandenen Regeln, **Nein** ergänzt nur fehlende Ausnahmen.
+3. Im Reiter **Konten** die einzuschränkenden Konten wählen und den gewünschten Modus anwenden. Ist schon ein Modus
+   aktiv und „Neue Freigaben sofort anwenden“ aus, den Modus erneut anwenden.
+
+Die Datei enthält die Ausnahmen und die Einstellung für gesperrte Windows-Bordmittel. Konten und Modus sind nicht
+enthalten, denn sie werden auf jedem PC einzeln gewählt. Importiere nur Dateien, denen du vertraust: Jede Ausnahme
+erlaubt das Starten von Programmen. Pfadregeln sind nur sinnvoll, wenn das eingeschränkte Konto auch auf dem anderen
+PC nicht in den Ordner schreiben kann.
 
 ## Testen in einer VM
 

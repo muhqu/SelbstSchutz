@@ -3,10 +3,10 @@
 //! wevtutil) über `std::process::Command` – keine zusätzlichen Crates.
 
 use crate::events::{self, EventGroup};
-use crate::policy::{self, Config, Mode};
+use crate::policy::{self, Config, Mode, RuleSet};
 use crate::{t, tf};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -64,6 +64,15 @@ pub fn load_config() -> Config {
 pub fn save_config(cfg: &Config) -> Result<(), String> {
     fs::create_dir_all(base_dir()).map_err(|e| tf!(de: "Ordner {} nicht anlegbar: {}", en: "Could not create folder {}: {}", base_dir().display(), e))?;
     fs::write(config_path(), cfg.serialize()).map_err(|e| tf!(de: "Konfiguration nicht speicherbar: {}", en: "Could not save the configuration: {}", e))
+}
+
+pub fn export_rules(path: &Path, rules: &RuleSet) -> Result<(), String> {
+    fs::write(path, rules.serialize()).map_err(|e| tf!(de: "Regeldatei nicht speicherbar: {}", en: "Could not save the rule file: {}", e))
+}
+
+pub fn import_rules(path: &Path) -> Result<RuleSet, String> {
+    let text = fs::read_to_string(path).map_err(|e| tf!(de: "Regeldatei nicht lesbar: {}", en: "Could not read the rule file: {}", e))?;
+    RuleSet::parse(&text)
 }
 
 fn hidden(cmd: &mut Command) -> &mut Command {
