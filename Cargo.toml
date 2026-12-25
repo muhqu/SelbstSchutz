@@ -19,12 +19,13 @@ test = false
 # Oberfläche aus nativen Windows-Steuerelementen (Win32). Windows zeichnet sie
 # selbst – keine Grafikkarte, kein OpenGL/DirectX nötig.
 [target.'cfg(windows)'.dependencies]
-native-windows-gui = { version = "1.0.13", default-features = false, features = ["list-view", "tabs", "notice", "status-bar", "high-dpi", "image-decoder"] }
+native-windows-gui = { version = "1.0.13", default-features = false, features = ["list-view", "tabs", "notice", "status-bar", "high-dpi", "image-decoder", "file-dialog"] }
 
 # Lokale Kopie von 1.0.13 mit Korrekturen (im Code mit "SelbstSchutz-Patch" markiert):
 # - win32/high_dpi.rs: Das Original gibt ein GDI-Handle nicht frei und stürzt nach einigen
 #   Sekunden Fenster-Ziehen ab. Außerdem ist die DPI jetzt je Monitor einstellbar.
 # - controls/tabs.rs: Reiterseiten sitzen bei jedem Zoomfaktor richtig.
+# - resources/file_dialog.rs: Dateiname und Endung lassen sich vorgeben.
 # - controls/label.rs: Oben ausgerichtete, mehrzeilige Texte werden nicht mehr abgeschnitten.
 [patch.crates-io]
 native-windows-gui = { path = "vendor/native-windows-gui" }

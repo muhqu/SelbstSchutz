@@ -44,6 +44,7 @@ I wrote SelbstSchutz to protect my family from this.
   password when it starts. The tool then detects who is currently signed in and filters the audit view
   to that account. With “Apply new exceptions immediately”, an exception is active within a few seconds,
   without switching accounts.
+- **Export and import rules:** Set up several family PCs the same way with a single file.
 
 ## Language
 
@@ -169,6 +170,18 @@ script (`apply.ps1`) and the log of the last run (`last-run.log`) in `C:\Program
 
 Tip: Install Zoom as “Zoom Workplace for all users” (MSI, installs to `C:\Program Files`) and you won't need
 an exception. The new Teams app is an MSIX package and is covered by the app package rule.
+
+## Same rules on several PCs
+
+1. On the PC that is already set up: **Exceptions** tab → **Export …** and save the file, for example to a USB stick.
+2. On the other PC: **Exceptions** tab → **Import …** and select the file. **Yes** replaces the existing rules,
+   **No** only adds missing exceptions.
+3. In the **Accounts** tab, choose the accounts to restrict and apply the mode you want. If a mode is already active
+   and “Apply new exceptions immediately” is off, apply it again.
+
+The file contains the exceptions and the setting for blocked Windows tools. Accounts and the mode are not included,
+because they are chosen separately on each PC. Only import files you trust: every exception allows programs to run.
+Path rules only make sense if the restricted account cannot write to that folder on the other PC either.
 
 ## Testing in a VM
 

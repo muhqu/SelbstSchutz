@@ -186,6 +186,17 @@ impl FileDialog {
         }
     }
 
+    /// SelbstSchutz-Patch: Dateiname und Endung (ohne Punkt) vorgeben. Windows hängt die
+    /// Endung selbst an und fragt danach, ob eine vorhandene Datei ersetzt werden soll.
+    pub fn set_default_name<'a>(&self, name: &'a str, extension: &'a str) {
+        let (name, extension) = (to_utf16(name), to_utf16(extension));
+        unsafe {
+            let handle = &mut *self.handle;
+            handle.SetFileName(name.as_ptr());
+            handle.SetDefaultExtension(extension.as_ptr());
+        }
+    }
+
     /// Instructs the dialog to clear all persisted state information (such as the last folder visited).
     pub fn clear_client_data(&self) { 
         unsafe{

@@ -310,22 +310,7 @@ impl Config {
             out += &format!("restricted\t{}\n", clean(sid));
         }
         for r in &self.exceptions {
-            let col = r.collection.key();
-            let label = clean(&r.label);
-            match &r.kind {
-                ExceptionKind::Publisher { publisher, product } => {
-                    out += &format!("rule\t{}\tpublisher\t{}\t{}\t{}\n", col, label, clean(publisher), clean(product))
-                }
-                ExceptionKind::Hash { hash, file_name, file_len } => out += &format!(
-                    "rule\t{}\thash\t{}\t{}\t{}\t{}\n",
-                    col,
-                    label,
-                    normalize_hash(hash),
-                    clean(file_name),
-                    file_len
-                ),
-                ExceptionKind::Path { path } => out += &format!("rule\t{}\tpath\t{}\t{}\n", col, label, clean(path)),
-            }
+            out += &rule_line(r);
         }
         out
     }
@@ -351,31 +336,136 @@ impl Config {
                 "autoapply" if f.len() >= 2 => cfg.auto_apply = f[1] == "1",
                 "restricted" if f.len() >= 2 && !f[1].is_empty() => cfg.restricted_sids.push(f[1].to_string()),
                 "rule" if f.len() >= 5 => {
-                    let Some(collection) = Collection::parse(f[1]) else { continue };
-                    let label = f[3].to_string();
-                    let kind = match (f[2], f.len()) {
-                        ("publisher", n) if n >= 6 => {
-                            ExceptionKind::Publisher { publisher: f[4].to_string(), product: f[5].to_string() }
-                        }
-                        ("hash", n) if n >= 7 => ExceptionKind::Hash {
-                            hash: f[4].to_string(),
-                            file_name: f[5].to_string(),
-                            file_len: f[6].parse().unwrap_or(0),
-                        },
-                        ("path", _) => ExceptionKind::Path { path: f[4].to_string() },
-                        _ => continue,
-                    };
-                    let mut rule = AllowRule { label, collection, kind };
-                    // Vorlagen in der aktuellen Sprache anzeigen, auch wenn sie in einer anderen gespeichert wurden.
-                    if let Some(preset) = presets.iter().find(|p| p.id() == rule.id()) {
-                        rule.label = preset.label.clone();
-                    }
+                    let Some(rule) = parse_rule(&f, &presets) else { continue };
                     cfg.add_exception(rule);
                 }
                 _ => {}
             }
         }
         cfg
+    }
+}
+
+/// Eine Freigabe als Zeile, gemeinsam für Konfiguration und Export.
+fn rule_line(r: &AllowRule) -> String {
+    let col = r.collection.key();
+    let label = clean(&r.label);
+    match &r.kind {
+        ExceptionKind::Publisher { publisher, product } => {
+            format!("rule\t{}\tpublisher\t{}\t{}\t{}\n", col, label, clean(publisher), clean(product))
+        }
+        ExceptionKind::Hash { hash, file_name, file_len } => {
+            format!("rule\t{}\thash\t{}\t{}\t{}\t{}\n", col, label, normalize_hash(hash), clean(file_name), file_len)
+        }
+        ExceptionKind::Path { path } => format!("rule\t{}\tpath\t{}\t{}\n", col, label, clean(path)),
+    }
+}
+
+/// Gegenstück zu `rule_line`, `f` sind die Spalten der Zeile.
+fn parse_rule(f: &[&str], presets: &[AllowRule]) -> Option<AllowRule> {
+    if f.len() < 5 {
+        return None;
+    }
+    let collection = Collection::parse(f[1])?;
+    let kind = match (f[2], f.len()) {
+        ("publisher", n) if n >= 6 => ExceptionKind::Publisher { publisher: f[4].to_string(), product: f[5].to_string() },
+        ("hash", n) if n >= 7 => ExceptionKind::Hash {
+            hash: f[4].to_string(),
+            file_name: f[5].to_string(),
+            file_len: f[6].parse().unwrap_or(0),
+        },
+        ("path", _) => ExceptionKind::Path { path: f[4].to_string() },
+        _ => return None,
+    };
+    let mut rule = AllowRule { label: f[3].to_string(), collection, kind };
+    // Vorlagen in der aktuellen Sprache anzeigen, auch wenn sie in einer anderen gespeichert wurden.
+    if let Some(preset) = presets.iter().find(|p| p.id() == rule.id()) {
+        rule.label = preset.label.clone();
+    }
+    Some(rule)
+}
+
+/// Liegt der Pfad im Benutzerbereich? Eine Pfadregel dort würde den Schutz aushebeln.
+pub fn is_user_area_path(path: &str) -> bool {
+    let upper = path.trim().to_uppercase();
+    upper == "*"
+        || upper.contains("\\USERS\\")
+        || upper.contains("%OSDRIVE%\\USERS")
+        || upper.contains("APPDATA")
+        || upper.contains("DOWNLOADS")
+}
+
+const EXPORT_HEADER: &str = "SelbstSchutz-rules";
+
+/// Regeln zum Übertragen auf andere PCs. Enthält absichtlich keine Konten (SIDs gelten
+/// nur auf einem PC) und nicht den Modus: Beides wählt man auf jedem PC selbst.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleSet {
+    pub exceptions: Vec<AllowRule>,
+    pub block_lolbins: bool,
+}
+
+impl RuleSet {
+    pub fn from_config(cfg: &Config) -> RuleSet {
+        RuleSet { exceptions: cfg.exceptions.clone(), block_lolbins: cfg.block_lolbins }
+    }
+
+    pub fn serialize(&self) -> String {
+        let mut out = format!("{}\t1\n", EXPORT_HEADER);
+        out += &format!("lolbins\t{}\n", if self.block_lolbins { 1 } else { 0 });
+        for r in &self.exceptions {
+            out += &rule_line(r);
+        }
+        out
+    }
+
+    /// Strenger als `Config::parse`, denn die Datei kommt von außen: Bei einer
+    /// fehlerhaften oder unsicheren Zeile wird nichts importiert.
+    pub fn parse(text: &str) -> Result<RuleSet, String> {
+        let mut lines = text.trim_start_matches('\u{feff}').lines().enumerate();
+        let header: Vec<&str> = lines.next().map(|(_, l)| l.trim_end().split('\t').collect()).unwrap_or_default();
+        if header.first() != Some(&EXPORT_HEADER) {
+            return Err(t!(de: "Das ist keine Regeldatei von SelbstSchutz.", en: "This is not a SelbstSchutz rule file.").into());
+        }
+        if header.get(1) != Some(&"1") {
+            return Err(t!(
+                de: "Die Regeldatei stammt aus einer anderen Version von SelbstSchutz und kann nicht gelesen werden.",
+                en: "The rule file comes from a different version of SelbstSchutz and cannot be read."
+            ).into());
+        }
+        let presets = presets();
+        let mut cfg = Config { exceptions: Vec::new(), ..Config::default() };
+        for (i, line) in lines {
+            if line.starts_with('#') || line.trim().is_empty() {
+                continue;
+            }
+            let f: Vec<&str> = line.split('\t').collect();
+            let invalid = || tf!(de: "Zeile {} der Regeldatei ist ungültig.", en: "Line {} of the rule file is invalid.", i + 1);
+            match f[..] {
+                ["lolbins", "0"] => cfg.block_lolbins = false,
+                ["lolbins", "1"] => cfg.block_lolbins = true,
+                ["rule", ..] => {
+                    let rule = parse_rule(&f, &presets).ok_or_else(invalid)?;
+                    let safe = match &rule.kind {
+                        // "*" würde jede signierte Software erlauben.
+                        ExceptionKind::Publisher { publisher, .. } => !publisher.trim().is_empty() && publisher.trim() != "*",
+                        ExceptionKind::Hash { hash, .. } => normalize_hash(hash).len() == 64,
+                        ExceptionKind::Path { path } => !path.trim().is_empty() && !is_user_area_path(path),
+                    };
+                    if !safe {
+                        return Err(tf!(
+                            de: "Zeile {} der Regeldatei würde den Schutz aushebeln oder ist ungültig: {}",
+                            en: "Line {} of the rule file would defeat the protection or is invalid: {}",
+                            i + 1,
+                            rule.describe()
+                        ));
+                    }
+                    cfg.add_exception(rule);
+                }
+                _ => return Err(invalid()),
+            }
+        }
+        Ok(RuleSet::from_config(&cfg))
     }
 }
 
@@ -725,6 +815,52 @@ mod tests {
     fn preset_labels_follow_language() {
         let cfg = Config::parse(&format!("rule\texe\tpublisher\tMicrosoft (alle Produkte)\t{}\t*\n", PUBLISHER_MICROSOFT));
         assert_eq!(cfg.exceptions[0].label, "Microsoft (all products)");
+    }
+
+    #[test]
+    fn rule_set_roundtrip_without_accounts() {
+        let mut c = cfg();
+        c.block_lolbins = false;
+        c.applied = Some(Mode::Enforce);
+        c.exceptions.retain(|r| !matches!(r.kind, ExceptionKind::Hash { .. }));
+        c.add_exception(AllowRule {
+            label: "Drucker".into(),
+            collection: Collection::Exe,
+            kind: ExceptionKind::Hash { hash: "AB".repeat(32), file_name: "drucker.exe".into(), file_len: 7 },
+        });
+        c.add_exception(AllowRule {
+            label: "Pfad".into(),
+            collection: Collection::Script,
+            kind: ExceptionKind::Path { path: r"D:\Tools\*".into() },
+        });
+        let rules = RuleSet::from_config(&c);
+        let text = rules.serialize();
+        assert!(!text.contains("S-1-5-21"), "Konten gelten nur auf einem PC");
+        assert!(!text.contains("enforce"));
+        assert_eq!(RuleSet::parse(&text).unwrap(), rules);
+        // Mit dem Windows-Editor gespeichert
+        assert_eq!(RuleSet::parse(&format!("\u{feff}{}", text.replace('\n', "\r\n"))).unwrap(), rules);
+    }
+
+    #[test]
+    fn rule_set_rejects_bad_files() {
+        let parse = |line: &str| RuleSet::parse(&format!("SelbstSchutz-rules\t1\n{}\n", line));
+        assert!(parse("lolbins\t1").is_ok());
+        assert!(RuleSet::parse("").is_err());
+        assert!(RuleSet::parse("Hallo").is_err());
+        assert!(RuleSet::parse("SelbstSchutz-rules\t2\n").is_err());
+        for bad in [
+            "quatsch",
+            "lolbins\tja",
+            "rule\texe\tpublisher\tX",
+            "rule\texe\tpublisher\tX\t*\t*",
+            "rule\texe\thash\tX\tABCD\tx.exe\t1",
+            "rule\texe\tpath\tX\t*",
+            "rule\texe\tpath\tX\tC:\\Users\\Kind\\*",
+            "rule\texe\tpath\tX\t",
+        ] {
+            assert!(parse(bad).is_err(), "{}", bad);
+        }
     }
 
     #[test]
