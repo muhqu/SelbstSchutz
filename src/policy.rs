@@ -257,10 +257,9 @@ impl Default for Config {
     }
 }
 
-/// Vorlagen: alle signierten Microsoft-Produkte (Programme und MSI-Installer)
-/// sowie Zoom. Die LOLBins nimmt `build_collection` aus der Microsoft-Regel
-/// wieder heraus, denn sie sind ebenfalls von Microsoft signiert.
-/// Die Zoom-Herausgebernamen bitte im Audit-Modus kontrollieren.
+/// Vorlagen: alle signierten Microsoft-Produkte (Programme und MSI-Installer).
+/// Die LOLBins nimmt `build_collection` aus der Microsoft-Regel wieder heraus,
+/// denn sie sind ebenfalls von Microsoft signiert.
 pub fn presets() -> Vec<AllowRule> {
     let p = |label: &str, collection: Collection, publisher: &str| AllowRule {
         label: label.to_string(),
@@ -270,8 +269,6 @@ pub fn presets() -> Vec<AllowRule> {
     vec![
         p(t!(de: "Microsoft (alle Produkte)", en: "Microsoft (all products)"), Collection::Exe, PUBLISHER_MICROSOFT),
         p(t!(de: "Microsoft (alle Installer)", en: "Microsoft (all installers)"), Collection::Msi, PUBLISHER_MICROSOFT),
-        p("Zoom", Collection::Exe, "O=ZOOM VIDEO COMMUNICATIONS, INC., L=SAN JOSE, S=CALIFORNIA, C=US"),
-        p(t!(de: "Zoom (neuer Firmenname)", en: "Zoom (new company name)"), Collection::Exe, "O=ZOOM COMMUNICATIONS, INC., L=SAN JOSE, S=CALIFORNIA, C=US"),
     ]
 }
 
@@ -650,7 +647,7 @@ mod tests {
         assert!(xml.contains(r"%WINDIR%\Installer\*"));
         assert!(!xml.contains("%PROGRAMFILES%"));
         assert!(xml.contains("Microsoft (all installers)"));
-        assert!(!xml.contains("ZOOM"), "Exe-Ausnahmen gehören nicht in Msi");
+        assert!(!xml.contains("0xABCDEF01"), "Exe-Ausnahmen gehören nicht in Msi");
         assert!(!xml.contains("<Exceptions>"));
     }
 
@@ -719,6 +716,15 @@ mod tests {
         assert_eq!(parsed, c);
         let mut p2 = parsed.clone();
         assert!(!p2.add_exception(c.exceptions[0].clone()));
+    }
+
+    #[test]
+    fn default_allows_only_microsoft() {
+        let exceptions = Config::default().exceptions;
+        assert_eq!(exceptions.len(), 2);
+        for r in exceptions {
+            assert!(matches!(&r.kind, ExceptionKind::Publisher { publisher, .. } if publisher == PUBLISHER_MICROSOFT), "{}", r.label);
+        }
     }
 
     #[test]

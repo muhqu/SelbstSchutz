@@ -6,8 +6,8 @@
 
 Ein kleines Windows-Tool mit Oberfläche, das für ausgewählte Konten das Starten
 von heruntergeladenen Programmen sperrt. Gedacht für Familien-PCs: Ein
-eingeschränktes Konto darf nur noch installierte Software starten (plus Ausnahmen wie Teams
-und Zoom). Eine `setup.exe` aus dem Download-Ordner, eine `.exe` im ZIP-Anhang oder
+eingeschränktes Konto darf nur noch installierte Software starten (plus Ausnahmen,
+standardmäßig alles von Microsoft Signierte). Eine `setup.exe` aus dem Download-Ordner, eine `.exe` im ZIP-Anhang oder
 auf dem USB-Stick wird blockiert.
 
 Technisch nutzt das Tool **AppLocker**. Die Regeln werden über die MDM-WMI-Bridge
@@ -41,7 +41,7 @@ Ich habe SelbstSchutz geschrieben, um meine Familie davor zu schützen.
   - *Herausgeber + Produkt*: signierte Software inkl. künftiger Updates (empfohlen)
   - *Herausgeber (alles)*: alles von diesem Hersteller (bei Microsoft & Co. zu breit)
   - *Nur diese Datei*: genau diese Version, per Hash
-- **Ausnahmen:** Vorlagen für alle Microsoft-Produkte und Zoom, Liste aller Freigaben, Pfadregeln für Fortgeschrittene.
+- **Ausnahmen:** Vorlagen für alle Microsoft-Produkte (standardmäßig aktiv), Liste aller Freigaben, Pfadregeln für Fortgeschrittene.
 - **Im eingeschränkten Konto nutzbar:** Das Tool verlangt Adminrechte. Beim Start fragt Windows nach
   einem Admin-Passwort. Danach erkennt das Tool, wer gerade angemeldet ist, und filtert
   die Audit-Ansicht auf dieses Konto. Mit „Neue Freigaben sofort anwenden“ ist eine Freigabe in

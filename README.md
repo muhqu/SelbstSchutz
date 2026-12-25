@@ -6,8 +6,8 @@
 
 A small Windows tool with a graphical interface that stops selected accounts from starting
 downloaded programs. It is made for family PCs: a restricted account can only start installed
-software (plus exceptions such as Teams and Zoom). A `setup.exe` from the Downloads folder, an `.exe`
-in a ZIP attachment or on a USB stick is blocked. The name is German for “self-protection”.
+software (plus exceptions, by default everything signed by Microsoft). A `setup.exe` from the Downloads
+folder, an `.exe` in a ZIP attachment or on a USB stick is blocked. The name is German for “self-protection”.
 
 Under the hood, the tool uses **AppLocker**. It sets the rules through the MDM WMI bridge
 (`root\cimv2\mdm\dmmap`, AppLocker CSP). This also works on **Windows 11 Home**, which has no
@@ -39,7 +39,7 @@ I wrote SelbstSchutz to protect my family from this.
   - *Publisher + product*: signed software including future updates (recommended)
   - *Publisher (everything)*: everything from this vendor (too broad for Microsoft and the like)
   - *This file only*: exactly this version, by hash
-- **Exceptions:** Presets for all Microsoft products and Zoom, a list of everything you have allowed, and path rules for advanced users.
+- **Exceptions:** Presets for all Microsoft products (active by default), a list of everything you have allowed, and path rules for advanced users.
 - **Usable from the restricted account:** The tool requires admin rights, so Windows asks for an admin
   password when it starts. The tool then detects who is currently signed in and filters the audit view
   to that account. With “Apply new exceptions immediately”, an exception is active within a few seconds,
