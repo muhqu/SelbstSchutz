@@ -24,10 +24,12 @@ fn main() {
 
 #[cfg(windows)]
 mod banner;
+#[cfg(windows)]
+mod dpi;
 
 #[cfg(windows)]
 mod gui {
-    use crate::banner;
+    use crate::{banner, dpi};
     use native_windows_gui as nwg;
     use selbstschutz::events::EventGroup;
     use selbstschutz::policy::{self, AllowRule, Collection, Config, ExceptionKind, Mode};
@@ -69,7 +71,6 @@ mod gui {
         banner: nwg::ImageFrame,
         /// false, falls der Banner nicht geladen werden konnte (dann ohne Banner weiter).
         has_banner: bool,
-        header_font: nwg::Font,
         header: nwg::Label,
         tabs: nwg::TabsContainer,
         tab_overview: nwg::Tab,
@@ -116,8 +117,27 @@ mod gui {
         lbl_audit_hint: nwg::Label,
     }
 
+    /// Gewünschte Fenstergröße (Innenfläche) bei 100 % Zoom.
+    const WINDOW_SIZE: (i32, i32) = (1060, 780);
+
+    const USER_COLUMNS: &[(&str, i32)] = &[("Konto", 220), ("Eingeschränkt", 110), ("Typ", 120), ("Hinweis", 420)];
+    const EXC_COLUMNS: &[(&str, i32)] = &[("Art", 100), ("Bezeichnung", 260), ("Regel", 560)];
+    const AUDIT_COLUMNS: &[(&str, i32)] = &[
+        ("Zuletzt", 135),
+        ("Anz.", 45),
+        ("Konto", 110),
+        ("Status", 110),
+        ("Datei", 170),
+        ("Art", 75),
+        ("Herausgeber", 210),
+        ("Produkt / Version", 170),
+        ("Pfad", 400),
+    ];
+
     struct App {
         c: Controls,
+        /// Normale und fette Schrift, passend zum aktuellen Zoomfaktor.
+        fonts: RefCell<(nwg::Font, nwg::Font)>,
         state: RefCell<State>,
         tx: Sender<JobResult>,
         rx: Receiver<JobResult>,
@@ -134,7 +154,6 @@ mod gui {
             report_fatal(&format!("Windows-Steuerelemente konnten nicht initialisiert werden: {:?}", e));
             return;
         }
-        let _ = nwg::Font::set_global_family("Segoe UI");
 
         let mut c = Controls::default();
         if let Err(e) = build_controls(&mut c) {
@@ -143,8 +162,16 @@ mod gui {
         }
 
         let (tx, rx) = channel();
+        let fonts = match build_fonts() {
+            Ok(f) => f,
+            Err(e) => {
+                report_fatal(&format!("Die Schrift konnte nicht geladen werden: {:?}", e));
+                return;
+            }
+        };
         let app = Rc::new(App {
             c,
+            fonts: RefCell::new(fonts),
             state: RefCell::new(State {
                 cfg: system::load_config(),
                 users: Vec::new(),
@@ -166,23 +193,44 @@ mod gui {
             }
         });
 
+        // Anderer Monitor oder geänderter Zoomfaktor
+        let weak = Rc::downgrade(&app);
+        let dpi_handler = nwg::bind_raw_event_handler(&app.c.window.handle, 0x10002, move |hwnd, msg, w, l| {
+            if msg != dpi::WM_DPICHANGED {
+                return None;
+            }
+            if let Some(app) = weak.upgrade() {
+                app.on_dpi_changed((w & 0xFFFF) as i32, hwnd as _, l);
+            }
+            Some(0)
+        });
+
+        app.apply_fonts();
         app.layout();
         app.refresh_all_views();
+        app.c.window.set_visible(true);
         app.refresh_users();
         app.refresh_service();
         app.refresh_events();
 
         nwg::dispatch_thread_events();
         nwg::unbind_event_handler(&handler);
+        if let Ok(h) = dpi_handler {
+            let _ = nwg::unbind_raw_event_handler(&h);
+        }
     }
 
     fn build_controls(c: &mut Controls) -> Result<(), nwg::NwgError> {
         nwg::Window::builder()
-            .flags(nwg::WindowFlags::MAIN_WINDOW | nwg::WindowFlags::VISIBLE)
-            .size((1060, 780))
-            .center(true)
+            .flags(nwg::WindowFlags::MAIN_WINDOW)
+            .size(WINDOW_SIZE)
             .title("SelbstSchutz")
             .build(&mut c.window)?;
+        // Sichtbar wird das Fenster erst, wenn alles in der richtigen Größe angeordnet ist.
+        if let Some(hwnd) = c.window.handle.hwnd() {
+            nwg::set_dpi(dpi::for_window(hwnd as _));
+            dpi::center_window(hwnd as _, WINDOW_SIZE);
+        }
         nwg::Notice::builder().parent(&c.window).build(&mut c.notice)?;
         nwg::StatusBar::builder().parent(&c.window).text("Bereit").build(&mut c.status)?;
 
@@ -194,11 +242,9 @@ mod gui {
         c.has_banner = banner::attach(&c.banner).is_ok();
         c.banner.set_visible(c.has_banner);
 
-        nwg::Font::builder().family("Segoe UI").size(18).weight(700).build(&mut c.header_font)?;
         nwg::Label::builder()
             .parent(&c.window)
             .text("SelbstSchutz")
-            .font(Some(&c.header_font))
             .position((12, 8))
             .size((1000, 26))
             .build(&mut c.header)?;
@@ -215,7 +261,7 @@ mod gui {
             2. \"Audit-Modus anwenden\": Es wird nur protokolliert, was blockiert würde. Ein paar Tage normal arbeiten lassen.\r\n\
             3. Reiter \"Audit\": blockierte Programme prüfen und Gewolltes erlauben.\r\n\
             4. \"Scharf schalten\": Ab jetzt starten nur noch installierte Programme und deine Ausnahmen.";
-        nwg::Label::builder().parent(&c.tab_overview).text(steps).position((10, 10)).size((1000, 90)).build(&mut c.ov_steps)?;
+        nwg::Label::builder().parent(&c.tab_overview).text(steps).v_align(nwg::VTextAlign::Top).position((10, 10)).size((1000, 90)).build(&mut c.ov_steps)?;
         nwg::Button::builder().parent(&c.tab_overview).text("Audit-Modus anwenden").position((10, 110)).size((190, 32)).build(&mut c.btn_audit)?;
         nwg::Button::builder().parent(&c.tab_overview).text("Scharf schalten").position((210, 110)).size((190, 32)).build(&mut c.btn_enforce)?;
         nwg::Button::builder().parent(&c.tab_overview).text("Schutz entfernen").position((410, 110)).size((190, 32)).build(&mut c.btn_remove)?;
@@ -231,18 +277,18 @@ mod gui {
             .position((10, 182))
             .size((800, 24))
             .build(&mut c.chk_autoapply)?;
-        nwg::Label::builder().parent(&c.tab_overview).text("").position((10, 220)).size((1000, 300)).build(&mut c.ov_info)?;
+        nwg::Label::builder().parent(&c.tab_overview).text("").v_align(nwg::VTextAlign::Top).position((10, 220)).size((1000, 300)).build(&mut c.ov_info)?;
 
         // --- Konten ---
         build_list(&c.tab_accounts, &mut c.lv_users)?;
-        add_columns(&c.lv_users, &[("Konto", 220), ("Eingeschränkt", 110), ("Typ", 120), ("Hinweis", 420)]);
+        add_columns(&c.lv_users, USER_COLUMNS);
         nwg::Button::builder().parent(&c.tab_accounts).text("Einschränken").position((10, 500)).size((160, 32)).build(&mut c.btn_restrict)?;
         nwg::Button::builder().parent(&c.tab_accounts).text("Nicht einschränken").position((180, 500)).size((160, 32)).build(&mut c.btn_unrestrict)?;
         nwg::Button::builder().parent(&c.tab_accounts).text("Neu laden").position((350, 500)).size((160, 32)).build(&mut c.btn_reload_users)?;
 
         // --- Ausnahmen ---
         build_list(&c.tab_exceptions, &mut c.lv_exc)?;
-        add_columns(&c.lv_exc, &[("Art", 100), ("Bezeichnung", 260), ("Regel", 560)]);
+        add_columns(&c.lv_exc, EXC_COLUMNS);
         nwg::Button::builder().parent(&c.tab_exceptions).text("Entfernen").position((10, 400)).size((160, 32)).build(&mut c.btn_exc_remove)?;
         nwg::Button::builder()
             .parent(&c.tab_exceptions)
@@ -298,20 +344,7 @@ mod gui {
         nwg::Button::builder().parent(&c.tab_audit).text("Aktualisieren").position((700, 6)).size((140, 30)).build(&mut c.btn_refresh)?;
         nwg::Button::builder().parent(&c.tab_audit).text("Protokoll leeren").position((850, 6)).size((140, 30)).build(&mut c.btn_clear)?;
         build_list(&c.tab_audit, &mut c.lv_audit)?;
-        add_columns(
-            &c.lv_audit,
-            &[
-                ("Zuletzt", 135),
-                ("Anz.", 45),
-                ("Konto", 110),
-                ("Status", 110),
-                ("Datei", 170),
-                ("Art", 75),
-                ("Herausgeber", 210),
-                ("Produkt / Version", 170),
-                ("Pfad", 400),
-            ],
-        );
+        add_columns(&c.lv_audit, AUDIT_COLUMNS);
         nwg::Button::builder()
             .parent(&c.tab_audit)
             .text("Herausgeber + Produkt erlauben")
@@ -336,6 +369,7 @@ mod gui {
                 "\"Herausgeber + Produkt\" erlaubt signierte Software inkl. künftiger Updates. \"Nur diese Datei\" erlaubt genau diese \
                  Version (Hash). Unbekannte, nicht signierte Dateien aus Downloads lieber nicht erlauben!",
             )
+            .v_align(nwg::VTextAlign::Top)
             .position((10, 520))
             .size((1000, 40))
             .build(&mut c.lbl_audit_hint)?;
@@ -369,6 +403,22 @@ mod gui {
             });
         }
         lv.set_headers_enabled(true);
+    }
+
+    /// Setzt die Spalten auf ihre Standardbreite beim aktuellen Zoomfaktor.
+    fn scale_columns(lv: &nwg::ListView, cols: &[(&str, i32)]) {
+        for (i, (_, width)) in cols.iter().enumerate() {
+            lv.set_column_width(i, (f64::from(*width) * nwg::scale_factor()) as isize);
+        }
+    }
+
+    /// Windows-Standardschrift (9 pt) und fette Kopfzeile. Ohne feste Größe würde
+    /// Windows eine Schrift wählen, die nicht mit dem Zoomfaktor wächst.
+    fn build_fonts() -> Result<(nwg::Font, nwg::Font), nwg::NwgError> {
+        let (mut normal, mut bold) = (nwg::Font::default(), nwg::Font::default());
+        nwg::Font::builder().family("Segoe UI").size_absolute(12).weight(400).build(&mut normal)?;
+        nwg::Font::builder().family("Segoe UI").size_absolute(14).weight(700).build(&mut bold)?;
+        Ok((normal, bold))
     }
 
     fn fill_list(lv: &nwg::ListView, rows: &[Vec<String>]) {
@@ -1003,12 +1053,42 @@ mod gui {
 
         // ---------- Layout ----------
 
+        fn apply_fonts(&self) {
+            let fonts = self.fonts.borrow();
+            if let Some(hwnd) = self.c.window.handle.hwnd() {
+                dpi::set_child_fonts(hwnd as _, fonts.0.handle as _);
+            }
+            self.c.header.set_font(Some(&fonts.1));
+        }
+
+        fn on_dpi_changed(&self, new_dpi: i32, hwnd: dpi::Hwnd, suggested: isize) {
+            nwg::set_dpi(new_dpi);
+            if let Ok(fonts) = build_fonts() {
+                let old = self.fonts.replace(fonts);
+                self.apply_fonts();
+                dpi::delete_font(old.0.handle as _);
+                dpi::delete_font(old.1.handle as _);
+            }
+            scale_columns(&self.c.lv_users, USER_COLUMNS);
+            scale_columns(&self.c.lv_exc, EXC_COLUMNS);
+            scale_columns(&self.c.lv_audit, AUDIT_COLUMNS);
+            dpi::move_to_suggested(hwnd, suggested);
+            self.layout();
+        }
+
+        /// Alle Maße gelten für 100 % Zoom, nwg rechnet sie in echte Pixel um.
         fn layout(&self) {
             let c = &self.c;
             let (w, h) = c.window.size();
             let (w, h) = (w as i32, h as i32);
+            if w == 0 || h == 0 {
+                return; // minimiert
+            }
             let status_h = 26;
-            let banner_h = if c.has_banner { banner::height_for(w) } else { 0 };
+            // Bei wenig Höhe (kleiner Bildschirm, hoher Zoom) ist der Inhalt wichtiger als der Banner.
+            let show_banner = c.has_banner && h >= 540;
+            let banner_h = if show_banner { banner::height_for(w) } else { 0 };
+            c.banner.set_visible(show_banner);
             c.banner.set_size(w as u32, banner_h as u32);
             c.header.set_position(12, banner_h + 8);
             let tabs_y = banner_h + 40;
@@ -1018,48 +1098,61 @@ mod gui {
             c.tabs.set_position(10, tabs_y);
             c.tabs.set_size(tabs_w as u32, tabs_h as u32);
 
-            // Innenfläche eines Reiters (ohne Reiterleiste und Rahmen)
-            let iw = (tabs_w - 12).max(380);
-            let ih = (tabs_h - 34).max(260);
+            // Innenfläche eines Reiters, von Windows gemessen
+            let (iw, ih) = c.tabs.arrange();
             let full = (iw - 20).max(300) as u32;
 
+            // Immer Position UND Größe setzen: Nach einem Zoomwechsel stimmt sonst beides nicht mehr.
+            macro_rules! place {
+                ($ctrl:expr, $x:expr, $y:expr, $w:expr, $h:expr) => {
+                    $ctrl.set_position($x, $y);
+                    $ctrl.set_size(($w) as u32, ($h) as u32);
+                };
+            }
+
             // Übersicht
-            c.ov_steps.set_size(full, 90);
-            c.ov_info.set_size(full, (ih - 230).max(60) as u32);
+            place!(c.ov_steps, 10, 10, full, 90);
+            place!(c.btn_audit, 10, 110, 190, 32);
+            place!(c.btn_enforce, 210, 110, 190, 32);
+            place!(c.btn_remove, 410, 110, 190, 32);
+            place!(c.chk_lolbins, 10, 155, full.min(800), 24);
+            place!(c.chk_autoapply, 10, 182, full.min(800), 24);
+            place!(c.ov_info, 10, 220, full, (ih - 230).max(60));
 
             // Konten
-            c.lv_users.set_size(full, (ih - 62).max(80) as u32);
+            place!(c.lv_users, 10, 10, full, (ih - 62).max(80));
             let by = ih - 42;
-            c.btn_restrict.set_position(10, by);
-            c.btn_unrestrict.set_position(180, by);
-            c.btn_reload_users.set_position(350, by);
+            place!(c.btn_restrict, 10, by, 160, 32);
+            place!(c.btn_unrestrict, 180, by, 160, 32);
+            place!(c.btn_reload_users, 350, by, 160, 32);
 
             // Ausnahmen
-            c.lv_exc.set_size(full, (ih - 160).max(80) as u32);
+            place!(c.lv_exc, 10, 10, full, (ih - 160).max(80));
             let ey = ih - 140;
-            c.btn_exc_remove.set_position(10, ey);
-            c.btn_presets.set_position(180, ey);
-            c.lbl_path.set_position(10, ey + 44);
-            c.lbl_path.set_size(full, 22);
-            c.txt_path_label.set_position(10, ey + 68);
-            c.txt_path.set_position(240, ey + 68);
-            c.txt_path.set_size((iw - 20 - 240 - 150).max(150) as u32, 26);
-            c.btn_path_add.set_position(iw - 150, ey + 66);
-            c.rb_exe.set_position(10, ey + 102);
-            c.rb_script.set_position(130, ey + 102);
-            c.rb_msi.set_position(250, ey + 102);
+            place!(c.btn_exc_remove, 10, ey, 160, 32);
+            place!(c.btn_presets, 180, ey, 300, 32);
+            place!(c.lbl_path, 10, ey + 44, full, 22);
+            place!(c.txt_path_label, 10, ey + 68, 220, 26);
+            place!(c.txt_path, 240, ey + 68, (iw - 400).max(100), 26);
+            place!(c.btn_path_add, iw - 150, ey + 66, 140, 30);
+            place!(c.rb_exe, 10, ey + 102, 110, 24);
+            place!(c.rb_script, 130, ey + 102, 110, 24);
+            place!(c.rb_msi, 250, ey + 102, 110, 24);
 
-            // Audit
-            c.btn_refresh.set_position(iw - 300, 6);
-            c.btn_clear.set_position(iw - 150, 6);
-            c.lv_audit.set_position(10, 42);
-            c.lv_audit.set_size(full, (ih - 42 - 96).max(80) as u32);
+            // Audit: In schmalen Fenstern rutschen die Knöpfe unter die Häkchen.
+            let buttons_y = if iw < 870 { 38 } else { 6 };
+            let list_y = buttons_y + 36;
+            place!(c.chk_only_session, 10, 10, 300, 24);
+            place!(c.chk_hide_covered, 320, 10, 240, 24);
+            place!(c.btn_refresh, iw - 300, buttons_y, 140, 30);
+            place!(c.btn_clear, iw - 150, buttons_y, 140, 30);
+            place!(c.lv_audit, 10, list_y, full, (ih - list_y - 96).max(80));
             let ay = ih - 88;
-            c.btn_allow_pub.set_position(10, ay);
-            c.btn_allow_pub_all.set_position(260, ay);
-            c.btn_allow_hash.set_position(510, ay);
-            c.lbl_audit_hint.set_position(10, ay + 40);
-            c.lbl_audit_hint.set_size(full, 40);
+            let bw = ((iw - 40) / 3).clamp(100, 240);
+            place!(c.btn_allow_pub, 10, ay, bw, 32);
+            place!(c.btn_allow_pub_all, 20 + bw, ay, bw, 32);
+            place!(c.btn_allow_hash, 30 + 2 * bw, ay, bw, 32);
+            place!(c.lbl_audit_hint, 10, ay + 40, full, 40);
         }
     }
 

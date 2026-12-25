@@ -52,7 +52,20 @@ pub unsafe fn physical_to_logical(x: i32, y: i32) -> (i32, i32) {
     (x, y)
 }
 
+// SelbstSchutz-Patch: DPI des Monitors, auf dem das Fenster gerade liegt (0 = System-DPI).
+static WINDOW_DPI: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// SelbstSchutz-Patch: Legt die DPI fest, mit der alle Größen und Schriften umgerechnet werden.
+pub fn set_dpi(dpi: i32) {
+    WINDOW_DPI.store(dpi, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub unsafe fn dpi() -> i32 {
+    let window_dpi = WINDOW_DPI.load(std::sync::atomic::Ordering::Relaxed);
+    if window_dpi > 0 {
+        return window_dpi;
+    }
+
     use winapi::um::winuser::{GetDC, ReleaseDC};
     use winapi::um::wingdi::GetDeviceCaps;
     use winapi::um::wingdi::LOGPIXELSX;

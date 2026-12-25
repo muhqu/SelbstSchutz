@@ -36,7 +36,7 @@ pub use win32::{
 pub(crate) use win32::window::bind_raw_event_handler_inner;
 
 #[allow(deprecated)]
-pub use win32::high_dpi::{set_dpi_awareness, scale_factor, dpi};
+pub use win32::high_dpi::{set_dpi_awareness, scale_factor, dpi, set_dpi};
 
 pub use win32::monitor::Monitor;
 

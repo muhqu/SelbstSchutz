@@ -255,6 +255,10 @@ impl Label {
                 WM_NCCALCSIZE  => {
                     if w == 0 { return None }
 
+                    // SelbstSchutz-Patch: Windows zeichnet ohnehin oben beginnend. Die Berechnung unten
+                    // kennt weder Zeilenumbruch noch spätere Textänderungen und schnitt Zeilen ab.
+                    if let VTextAlign::Top = v_align { return None }
+
                     // Calculate client area height needed for a font
                     let font_handle = wh::get_window_font(hwnd);
                     let mut r: RECT = mem::zeroed();

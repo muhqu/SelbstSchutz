@@ -21,8 +21,11 @@ test = false
 [target.'cfg(windows)'.dependencies]
 native-windows-gui = { version = "1.0.13", default-features = false, features = ["list-view", "tabs", "notice", "status-bar", "high-dpi", "image-decoder"] }
 
-# Lokale Kopie von 1.0.13 mit einer Korrektur in src/win32/high_dpi.rs: Das Original
-# gibt ein GDI-Handle nicht frei und stürzt nach einigen Sekunden Fenster-Ziehen ab.
+# Lokale Kopie von 1.0.13 mit Korrekturen (im Code mit "SelbstSchutz-Patch" markiert):
+# - win32/high_dpi.rs: Das Original gibt ein GDI-Handle nicht frei und stürzt nach einigen
+#   Sekunden Fenster-Ziehen ab. Außerdem ist die DPI jetzt je Monitor einstellbar.
+# - controls/tabs.rs: Reiterseiten sitzen bei jedem Zoomfaktor richtig.
+# - controls/label.rs: Oben ausgerichtete, mehrzeilige Texte werden nicht mehr abgeschnitten.
 [patch.crates-io]
 native-windows-gui = { path = "vendor/native-windows-gui" }
 

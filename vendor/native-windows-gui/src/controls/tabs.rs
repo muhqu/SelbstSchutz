@@ -209,6 +209,23 @@ impl TabsContainer {
         unsafe { wh::set_window_position(handle, x, y) }
     }
 
+    /// SelbstSchutz-Patch: Reiterseiten neu einpassen (z. B. nach einem Schriftwechsel)
+    /// und ihre Größe in logischen Pixeln liefern.
+    pub fn arrange(&self) -> (i32, i32) {
+        use winapi::shared::windef::RECT;
+        use winapi::um::commctrl::TCM_ADJUSTRECT;
+        use winapi::um::winuser::GetClientRect;
+
+        let handle = check_hwnd(&self.handle, NOT_BOUND, BAD_HANDLE);
+        unsafe {
+            arrange_tabs(handle);
+            let mut r: RECT = mem::zeroed();
+            GetClientRect(handle, &mut r);
+            wh::send_message(handle, TCM_ADJUSTRECT, 0, &mut r as *mut RECT as LPARAM);
+            crate::win32::high_dpi::physical_to_logical(r.right - r.left, r.bottom - r.top)
+        }
+    }
+
     /// Return the font of the control
     pub fn font(&self) -> Option<Font> {
         let handle = check_hwnd(&self.handle, NOT_BOUND, BAD_HANDLE);
@@ -251,7 +268,6 @@ impl TabsContainer {
     /// The tab widget lacks basic functionalities on it's own. This fix it. 
     fn hook_tabs(&self) {
         use crate::bind_raw_event_handler_inner;
-        use winapi::shared::minwindef::{HIWORD, LOWORD};
         use winapi::um::winuser::{NMHDR, WM_SIZE, WM_NOTIFY};
         use winapi::um::commctrl::{TCM_GETCURSEL, TCN_SELCHANGE};
         use winapi::um::winuser::SendMessageW;
@@ -279,52 +295,13 @@ impl TabsContainer {
             None
         } });
 
-        let handler1 = bind_raw_event_handler_inner(&self.handle, handle as usize, move |hwnd, msg, _w, l| { unsafe {
-            match msg {
-                WM_SIZE => {
-                    use winapi::shared::windef::{RECT, HGDIOBJ};
-                    use winapi::um::winuser::{GetDC, DrawTextW, ReleaseDC, DT_CALCRECT, DT_LEFT};
-                    use winapi::um::wingdi::SelectObject;
-
-                    let size = l as u32;
-                    let width = LOWORD(size) as i32;
-                    let height = HIWORD(size) as i32;
-                    let (w, h) = crate::win32::high_dpi::physical_to_logical(width, height);
-
-                    let mut data = ResizeDirectChildrenParams {
-                        parent: hwnd,
-                        width: w as u32,
-                        height: h as u32,
-                        tab_offset_y: 0
-                    };
-
-                    // Get the height of the tabs
-                    let font_handle = wh::get_window_font(hwnd);
-                    let mut r: RECT = mem::zeroed();
-                    let dc = GetDC(hwnd);
-                    let old = SelectObject(dc, font_handle as HGDIOBJ);
-                    let calc: [u16;2] = [75, 121];
-                    DrawTextW(dc, calc.as_ptr(), 2, &mut r, DT_CALCRECT | DT_LEFT);
-                    SelectObject(dc, old);
-                    ReleaseDC(hwnd, dc);
-
-                    // Fix the width/height of the tabs
-                    const BORDER_SIZE: u32 = 11;
-                    let tab_height = r.bottom as u32 + BORDER_SIZE;
-                    if data.width > BORDER_SIZE { data.width -= BORDER_SIZE; }
-                    if data.height > tab_height { 
-                        data.height -= (tab_height + BORDER_SIZE).min(data.height);
-                    }
-                    data.tab_offset_y = tab_height;
-                    
-                    let data_ptr = &data as *const ResizeDirectChildrenParams;
-                    EnumChildWindows(hwnd, Some(resize_direct_children), mem::transmute(data_ptr));
-                },
-                _ => {}
+        let handler1 = bind_raw_event_handler_inner(&self.handle, handle as usize, move |hwnd, msg, _w, _l| {
+            if msg == WM_SIZE {
+                unsafe { arrange_tabs(hwnd); }
             }
 
             None
-        } } );
+        });
 
         *self.handler0.borrow_mut() = Some(handler0.unwrap());
         *self.handler1.borrow_mut() = Some(handler1.unwrap());
@@ -584,22 +561,11 @@ impl Tab {
     }
 
     /// Set and initialize a tab as active
-    unsafe fn init(current_handle: HWND, tab_view_handle: HWND, index: usize) {
+    unsafe fn init(current_handle: HWND, index: usize) {
         use winapi::um::winuser::GWL_USERDATA;
 
         // Save the index of the tab in the window data
         wh::set_window_long(current_handle, GWL_USERDATA, index);
-
-        // Resize the tabs so that they match the tab view size and hide all children tabs
-        let (w, h) = wh::get_window_size(tab_view_handle);
-        let width = w - 11;
-        let height = h - 33;
-
-        // Resize the tab to match the tab view
-        wh::set_window_size(current_handle, width, height, false);
-
-        // Move the tab under the headers
-        wh::set_window_position(current_handle, 5, 25);
 
         // Make the current tab visible
         if index == 1 {
@@ -629,7 +595,7 @@ impl Tab {
         let next_index = Tab::next_index(tab_view_handle);
 
         unsafe {
-            Tab::init(handle, tab_view_handle, next_index);
+            Tab::init(handle, next_index);
         }
 
         let text = to_utf16(&text);
@@ -645,6 +611,8 @@ impl Tab {
 
         let tab_info_ptr = &tab_info as *const TCITEMW;
         wh::send_message(tab_view_handle, TCM_INSERTITEMW, next_index as WPARAM, tab_info_ptr as LPARAM);
+
+        unsafe { arrange_tabs(tab_view_handle); }
     }
 
 }
@@ -733,20 +701,29 @@ impl<'a> TabBuilder<'a> {
 }
 
 
-struct ResizeDirectChildrenParams {
-    parent: HWND,
-    width: u32,
-    height: u32,
-    tab_offset_y: u32
+/// SelbstSchutz-Patch: Legt die Reiterseiten genau in die Anzeigefläche. Das Original
+/// mischte echte und skalierte Pixel und lag daher bei hohem Zoom daneben.
+unsafe fn arrange_tabs(tabs: HWND) {
+    use winapi::shared::windef::RECT;
+    use winapi::um::commctrl::TCM_ADJUSTRECT;
+    use winapi::um::winuser::GetClientRect;
+
+    let mut r: RECT = mem::zeroed();
+    GetClientRect(tabs, &mut r);
+    wh::send_message(tabs, TCM_ADJUSTRECT, 0, &mut r as *mut RECT as LPARAM);
+
+    let params = (tabs, r);
+    EnumChildWindows(tabs, Some(place_tab), &params as *const (HWND, RECT) as LPARAM);
 }
 
-unsafe extern "system" fn resize_direct_children(handle: HWND, params: LPARAM) -> BOOL {
-    let params: &ResizeDirectChildrenParams = &*(params as *const ResizeDirectChildrenParams);
-    if wh::get_window_parent(handle) == params.parent {
-        wh::set_window_size(handle, params.width, params.height, false);
+unsafe extern "system" fn place_tab(handle: HWND, params: LPARAM) -> BOOL {
+    use winapi::shared::windef::RECT;
+    use winapi::um::winuser::{SetWindowPos, SWP_NOZORDER, SWP_NOACTIVATE, SWP_NOOWNERZORDER};
 
-        let (x, _y) = wh::get_window_position(handle);
-        wh::set_window_position(handle, x, params.tab_offset_y as i32);
+    let (tabs, r) = &*(params as *const (HWND, RECT));
+    if wh::get_window_parent(handle) == *tabs {
+        let (w, h) = ((r.right - r.left).max(0), (r.bottom - r.top).max(0));
+        SetWindowPos(handle, std::ptr::null_mut(), r.left, r.top, w, h, SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     }
 
     1
