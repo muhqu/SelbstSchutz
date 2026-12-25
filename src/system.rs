@@ -37,6 +37,19 @@ pub fn base_dir() -> PathBuf {
     PathBuf::from(pf).join("SelbstSchutz")
 }
 
+/// Zeigt dem Installer (`AppMutex` in installer/selbstschutz.iss), dass das Tool läuft.
+/// Das Handle bleibt absichtlich offen, Windows schließt es beim Beenden.
+#[cfg(windows)]
+pub fn hold_app_mutex() {
+    use core::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(attributes: *const c_void, initial_owner: i32, name: *const u16) -> *mut c_void;
+    }
+    let name: Vec<u16> = "Global\\SelbstSchutz\0".encode_utf16().collect();
+    unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+}
+
 fn config_path() -> PathBuf {
     base_dir().join("config.txt")
 }

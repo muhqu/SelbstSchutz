@@ -18,9 +18,8 @@ them itself, like any system dialog, so no graphics card, OpenGL or DirectX is n
 any VM, over Remote Desktop and on any PC. The Visual C++ runtime is linked statically
 (`.cargo/config.toml`), so there is nothing else to install.
 
-> **Status:** First version. The core logic (rule generation, event parser, configuration) is covered
-> by unit tests. Applying the rules on Windows 11 Home has not been confirmed in practice yet.
-> Please test in a VM first.
+> **Status:** First version, tested and working well on Windows 11 Home. The core logic (rule
+> generation, event parser, configuration) is covered by unit tests.
 
 ## Features
 
@@ -68,9 +67,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-A draft with the ZIP and checksum then appears under “Releases”, ready for you to publish manually.
+A draft with the installer, ZIP and checksums then appears under “Releases”, ready for you to publish manually.
 
-Without further setup, the EXE is **not signed**. To sign it through
+Without further setup, the installer and the EXE are **not signed**. To sign them through
 [SignPath Foundation](https://signpath.org), create the following in the GitHub repo under
 *Settings → Secrets and variables → Actions*:
 
@@ -81,7 +80,7 @@ Without further setup, the EXE is **not signed**. To sign it through
 | Variable | `SIGNPATH_PROJECT_SLUG` | Project slug |
 | Variable | `SIGNPATH_POLICY_SLUG` | Signing policy slug |
 
-Artifact configuration in SignPath:
+Default artifact configuration in SignPath (for the EXE and the uninstaller):
 
 ```xml
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
@@ -92,26 +91,60 @@ Artifact configuration in SignPath:
     <pe-file path="selbstschutz.exe" product-name="SelbstSchutz" product-version="${version}">
       <authenticode-sign/>
     </pe-file>
+    <pe-file path="uninstaller.exe">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
+```
+
+A second artifact configuration with the slug `installer`. Each release therefore needs two approvals in
+SignPath: first the EXE and the uninstaller, then the installer that contains them. The product name is only
+checked for the EXE, because Inno Setup pads it with spaces in the other two files.
+
+```xml
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="selbstschutz-setup.exe">
+      <authenticode-sign/>
+    </pe-file>
   </zip-file>
 </artifact-configuration>
 ```
 
 ## Installing
 
-The program **must** be in a folder that only admins can write to. Otherwise it would itself be blocked in
-the restricted account, or could be tampered with:
+1. Sign in with your admin account and download `selbstschutz-…-x64-setup.exe` from the
+   [releases](https://github.com/muhqu/SelbstSchutz/releases).
+2. Run it. Releases are not signed yet, so SmartScreen may warn you: **More info** → **Run anyway**.
+
+The installer puts the program in `C:\Program Files\SelbstSchutz` and adds a Start menu entry for all
+accounts. To update, run the newer installer; your configuration is kept.
+
+To uninstall, use *Settings → Apps → Installed apps*. This first **removes the protection** and then deletes
+the program along with its configuration. If the protection cannot be removed, nothing is uninstalled.
+
+### Without the installer
+
+This also works with the EXE from the ZIP or one you built yourself. The program **must** be in this folder,
+which only admins can write to. Otherwise it would itself be blocked in the restricted account, or could be
+tampered with:
 
 ```powershell
 # PowerShell as administrator
 New-Item -ItemType Directory -Force "C:\Program Files\SelbstSchutz" | Out-Null
-Copy-Item .\target\release\selbstschutz.exe "C:\Program Files\SelbstSchutz\"
+Copy-Item .\selbstschutz.exe "C:\Program Files\SelbstSchutz\"
 ```
 
 To add a Start menu shortcut for all accounts, create
 `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\SelbstSchutz.lnk` → target `C:\Program Files\SelbstSchutz\selbstschutz.exe`.
 
+To delete it later, first click **Remove protection** in the tool, then delete the folder and the shortcut.
+
+### Files in the program folder
+
 The tool also stores its configuration (`config.txt`), the generated rules (`staging\*.xml`), the SYSTEM
-script (`apply.ps1`) and the log of the last run (`last-run.log`) in this folder.
+script (`apply.ps1`) and the log of the last run (`last-run.log`) in `C:\Program Files\SelbstSchutz`.
 
 ## Recommended steps
 
@@ -139,6 +172,7 @@ Windows 11 Home ISO. Create an admin account and a standard account there, then 
 - Allow it by hash → the exe starts again.
 - Remove protection → everything is back to how it was.
 - After a reboot, check that the rules are still in effect.
+- Turn on blocking and uninstall the program → the blocked exe starts again, and the program folder is gone.
 
 ## Emergency: removing the protection
 
@@ -201,6 +235,7 @@ src/system.rs   PowerShell/schtasks/wevtutil calls, accounts, applying as SYSTEM
 src/apply.ps1   Runs as SYSTEM and writes the rules to the MDM WMI bridge
 vendor/         native-windows-gui 1.0.13 with a fixed GDI handle leak (see Cargo.toml)
 build.rs        Embeds the “requireAdministrator” manifest and the version info
+installer/      Inno Setup script for the installer
 ```
 
 ## Code signing policy

@@ -56,6 +56,24 @@ jobs:
             foreach ($f in $files) { Copy-Item $f.FullName "dist/licenses/$($p.name)-$($f.Name)" }
           }
 
+      # Nur zur Kontrolle. Der Installer fürs Release entsteht unten aus der signierten EXE.
+      - name: Installer bauen (Test)
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\selbstschutz.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC meldet Fehler $LASTEXITCODE" }
+
+      # Kommt mit der EXE in dieselbe SignPath-Anfrage. ISCC bricht hier absichtlich ab, siehe .iss.
+      - name: Uninstaller zum Signieren erzeugen
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$PWD\target\uninstaller"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DUninstallerDir=$dir" installer\selbstschutz.iss
+          $file = @(Get-ChildItem "$dir\uninst-*.e32")
+          if ($file.Count -ne 1) { throw "ISCC hat keinen Uninstaller erzeugt" }
+          Copy-Item $file[0].FullName dist\uninstaller.exe
+          exit 0
+
       - name: Artefakt hochladen
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -68,13 +86,17 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 210 # zwei Signaturen mit je max. 90 Minuten Wartezeit
     permissions:
       actions: read
       contents: write
     env:
       SIGNING: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Unsigniertes Artefakt holen
         if: env.SIGNING != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -97,12 +119,58 @@ jobs:
           wait-for-completion-timeout-in-seconds: 5400
           output-artifact-directory: dist
 
-      - name: Signatur prüfen
+      # Der erste ISCC-Lauf legt die unsignierte Datei mit dem erwarteten Namen an und bricht ab.
+      # Sie wird durch die signierte ersetzt; ISCC baut sie dann beim nächsten Lauf ein.
+      - name: Signierten Uninstaller bereitlegen
         if: env.SIGNING == 'true'
         run: |
-          $sig = Get-AuthenticodeSignature dist/selbstschutz.exe
-          $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
-          if ($sig.Status -ne 'Valid') { throw "Signatur ungültig: $($sig.Status)" }
+          $ErrorActionPreference = 'Stop'
+          $dir = "$PWD\target\uninstaller"
+          New-Item -ItemType Directory -Force signed-uninstaller | Out-Null
+          Move-Item dist\uninstaller.exe signed-uninstaller\
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DUninstallerDir=$dir" installer\selbstschutz.iss
+          $file = @(Get-ChildItem "$dir\uninst-*.e32")
+          if ($file.Count -ne 1) { throw "ISCC hat keinen Uninstaller erzeugt" }
+          Copy-Item signed-uninstaller\uninstaller.exe $file[0].FullName -Force
+          exit 0
+
+      - name: Installer bauen
+        run: |
+          $options = @(if ($env:SIGNING -eq 'true') { "/DUninstallerDir=$PWD\target\uninstaller" })
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" @options installer\selbstschutz.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC meldet Fehler $LASTEXITCODE" }
+
+      - name: Installer zum Signieren hochladen
+        if: env.SIGNING == 'true'
+        id: upload-installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selbstschutz-setup-unsigned
+          path: target/installer/selbstschutz-setup.exe
+          if-no-files-found: error
+
+      # Zweite Freigabe in SignPath: Der Installer enthält EXE und Uninstaller, beide schon signiert.
+      - name: Installer mit SignPath signieren
+        if: env.SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.upload-installer.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 5400
+          output-artifact-directory: signed-installer
+
+      - name: Signaturen prüfen
+        if: env.SIGNING == 'true'
+        run: |
+          foreach ($file in 'dist/selbstschutz.exe', 'signed-uninstaller/uninstaller.exe', 'signed-installer/selbstschutz-setup.exe') {
+            $sig = Get-AuthenticodeSignature $file
+            $sig | Format-List Path, Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+            if ($sig.Status -ne 'Valid') { throw "Signatur von $file ungültig: $($sig.Status)" }
+          }
 
       - name: Release-Entwurf anlegen
         env:
@@ -112,8 +180,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $zip = "selbstschutz-$env:GITHUB_REF_NAME-x64.zip"
           Compress-Archive -Path dist/* -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  $zip" | Out-File SHA256SUMS.txt -Encoding ascii
-          $notes = if ($env:SIGNING -eq 'true') { 'The EXE is digitally signed.' }
-                   else { 'The EXE is not signed. Windows will show "Unknown publisher" when you start it.' }
-          gh release create $env:GITHUB_REF_NAME $zip SHA256SUMS.txt --draft --verify-tag --generate-notes --notes $notes
+          $setup = "selbstschutz-$env:GITHUB_REF_NAME-x64-setup.exe"
+          $setupDir = if ($env:SIGNING -eq 'true') { 'signed-installer' } else { 'target/installer' }
+          Copy-Item "$setupDir/selbstschutz-setup.exe" $setup
+          $setup, $zip | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $_" } |
+            Out-File SHA256SUMS.txt -Encoding ascii
+          $notes = if ($env:SIGNING -eq 'true') { 'The installer and the EXE are digitally signed.' }
+                   else { 'The installer and the EXE are not signed. Windows will show "Unknown publisher" when you start them.' }
+          gh release create $env:GITHUB_REF_NAME $setup $zip SHA256SUMS.txt --draft --verify-tag --generate-notes --notes $notes

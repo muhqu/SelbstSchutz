@@ -20,9 +20,8 @@ also keine Grafikkarte, kein OpenGL und kein DirectX. Das Tool läuft in jeder V
 per Remotedesktop und auf jedem PC. Die Visual-C++-Laufzeit ist fest eingebunden
 (`.cargo/config.toml`), es muss nichts nachinstalliert werden.
 
-> **Status:** Erstversion. Die Kernlogik (Regelerzeugung, Ereignis-Parser,
-> Konfiguration) ist mit Unit-Tests abgedeckt. Das Anwenden der Regeln unter
-> Windows 11 Home ist noch nicht in der Praxis bestätigt. Bitte zuerst in einer VM testen.
+> **Status:** Erstversion, unter Windows 11 Home getestet und funktioniert gut. Die Kernlogik
+> (Regelerzeugung, Ereignis-Parser, Konfiguration) ist mit Unit-Tests abgedeckt.
 
 ## Funktionen
 
@@ -70,9 +69,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Danach liegt unter „Releases“ ein Entwurf mit ZIP und Prüfsumme, den du von Hand veröffentlichst.
+Danach liegt unter „Releases“ ein Entwurf mit Installer, ZIP und Prüfsummen, den du von Hand veröffentlichst.
 
-Ohne weitere Einrichtung ist die EXE **nicht signiert**. Für die Signatur über
+Ohne weitere Einrichtung sind Installer und EXE **nicht signiert**. Für die Signatur über
 [SignPath Foundation](https://signpath.org) im GitHub-Repo unter *Settings → Secrets and variables → Actions* anlegen:
 
 | Art | Name | Inhalt |
@@ -82,7 +81,7 @@ Ohne weitere Einrichtung ist die EXE **nicht signiert**. Für die Signatur über
 | Variable | `SIGNPATH_PROJECT_SLUG` | Projekt-Slug |
 | Variable | `SIGNPATH_POLICY_SLUG` | Slug der Signing Policy |
 
-Artefakt-Konfiguration in SignPath:
+Standard-Artefakt-Konfiguration in SignPath (für EXE und Uninstaller):
 
 ```xml
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
@@ -93,25 +92,61 @@ Artefakt-Konfiguration in SignPath:
     <pe-file path="selbstschutz.exe" product-name="SelbstSchutz" product-version="${version}">
       <authenticode-sign/>
     </pe-file>
+    <pe-file path="uninstaller.exe">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
+```
+
+Dazu eine zweite Artefakt-Konfiguration mit dem Slug `installer`. Jedes Release braucht deshalb zwei Freigaben
+in SignPath: erst EXE und Uninstaller, dann den Installer, der sie enthält. Der Produktname wird nur bei der
+EXE geprüft, weil Inno Setup ihn in den beiden anderen Dateien mit Leerzeichen auffüllt.
+
+```xml
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="selbstschutz-setup.exe">
+      <authenticode-sign/>
+    </pe-file>
   </zip-file>
 </artifact-configuration>
 ```
 
 ## Installieren
 
-Das Programm **muss** in einem Ordner liegen, in den nur Admins schreiben dürfen, sonst würde es
-im eingeschränkten Konto selbst blockiert bzw. könnte manipuliert werden:
+1. Mit deinem Admin-Konto anmelden und `selbstschutz-…-x64-setup.exe` von den
+   [Releases](https://github.com/muhqu/SelbstSchutz/releases) herunterladen.
+2. Ausführen. Die Releases sind noch nicht signiert, SmartScreen warnt daher eventuell:
+   **Weitere Informationen** → **Trotzdem ausführen**.
+
+Der Installer legt das Programm in `C:\Program Files\SelbstSchutz` ab und erstellt einen Startmenü-Eintrag für
+alle Konten. Zum Aktualisieren den neueren Installer ausführen; deine Konfiguration bleibt erhalten.
+
+Deinstallieren kannst du unter *Einstellungen → Apps → Installierte Apps*. Dabei wird zuerst der **Schutz
+entfernt**, dann werden das Programm und seine Konfiguration gelöscht. Lässt sich der Schutz nicht entfernen,
+wird nichts deinstalliert.
+
+### Ohne Installer
+
+Das geht auch mit der EXE aus dem ZIP oder einer selbst gebauten. Das Programm **muss** in diesem Ordner
+liegen, in den nur Admins schreiben dürfen, sonst würde es im eingeschränkten Konto selbst blockiert bzw.
+könnte manipuliert werden:
 
 ```powershell
 # PowerShell als Administrator
 New-Item -ItemType Directory -Force "C:\Program Files\SelbstSchutz" | Out-Null
-Copy-Item .\target\release\selbstschutz.exe "C:\Program Files\SelbstSchutz\"
+Copy-Item .\selbstschutz.exe "C:\Program Files\SelbstSchutz\"
 ```
 
 Eine Verknüpfung für alle Konten im Startmenü:
 `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\SelbstSchutz.lnk` → Ziel `C:\Program Files\SelbstSchutz\selbstschutz.exe`.
 
-Im selben Ordner legt das Tool auch seine Konfiguration (`config.txt`), die erzeugten Regeln
+Zum Löschen zuerst im Tool auf **Schutz entfernen** klicken, dann den Ordner und die Verknüpfung löschen.
+
+### Dateien im Programmordner
+
+In `C:\Program Files\SelbstSchutz` legt das Tool auch seine Konfiguration (`config.txt`), die erzeugten Regeln
 (`staging\*.xml`), das SYSTEM-Skript (`apply.ps1`) und das Protokoll des letzten Laufs (`last-run.log`) ab.
 
 ## Empfohlener Ablauf
@@ -140,6 +175,7 @@ einer Windows-11-Home-ISO. Dort ein Admin- und ein Standardkonto anlegen und dur
 - Freigeben per Hash → Exe startet wieder.
 - Schutz entfernen → alles wieder wie vorher.
 - Nach einem Neustart prüfen, ob die Regeln noch greifen.
+- Scharf schalten und das Programm deinstallieren → die blockierte Exe startet wieder, der Programmordner ist weg.
 
 ## Notfall: Schutz entfernen
 
@@ -202,6 +238,7 @@ src/system.rs   PowerShell/schtasks/wevtutil-Aufrufe, Konten, Anwenden als SYSTE
 src/apply.ps1   Wird als SYSTEM ausgeführt und schreibt die Regeln in die MDM-WMI-Bridge
 vendor/         native-windows-gui 1.0.13 mit korrigiertem GDI-Handle-Leck (siehe Cargo.toml)
 build.rs        Bettet das Manifest „requireAdministrator“ und die Versionsinfos ein
+installer/      Inno-Setup-Skript für den Installer
 ```
 
 ## Code signing policy
