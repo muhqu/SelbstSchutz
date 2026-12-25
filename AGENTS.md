@@ -2,6 +2,19 @@
 
 Instructions for coding agents working in this repository.
 
+## Start new work on a new branch
+
+By default, create a new branch from the latest `main` before you change anything for a new task:
+
+```
+git fetch origin
+git switch --no-track -c <short-topic-name> origin/main
+```
+
+- Do not add new work to the branch that happens to be checked out, especially if it is already merged.
+- Stay on the current branch only for follow-ups to its own topic, or when the user asks for it.
+- If there are uncommitted changes, do not discard them. Ask the user if it is unclear where they belong.
+
 ## Keep the READMEs in sync
 
 `README.md` (English) and `README.de.md` (German) must always have the same content.
