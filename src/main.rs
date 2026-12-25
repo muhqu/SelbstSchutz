@@ -15,6 +15,12 @@
 #[cfg(windows)]
 fn main() {
     selbstschutz::i18n::init();
+    // Ruft der Uninstaller auf (installer/selbstschutz.iss): Regeln ohne Oberfläche entfernen.
+    // Exitcode 0 = entfernt, sonst bricht die Deinstallation ab.
+    if std::env::args_os().any(|a| a == "--remove-protection") {
+        std::process::exit(if selbstschutz::system::remove().is_ok() { 0 } else { 1 });
+    }
+    selbstschutz::system::hold_app_mutex();
     gui::run();
 }
 
