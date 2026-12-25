@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "selbstschutz"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embed-manifest",
  "native-windows-gui",

@@ -1,6 +1,6 @@
 [package]
 name = "selbstschutz"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Blocks downloaded programs for selected Windows accounts (AppLocker, also on Windows 11 Home)"
 license = "MIT"
