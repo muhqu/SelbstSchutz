@@ -2,6 +2,7 @@
 # Die MDM-WMI-Bridge (root\cimv2\mdm\dmmap) akzeptiert Änderungen nur vom Konto SYSTEM.
 # Diese Datei wird bei jedem Lauf neu nach "C:\Program Files\SelbstSchutz" geschrieben;
 # dort dürfen nur Administratoren schreiben.
+# Ausgaben sind immer englisch; die App zeigt ihre eigene, lokalisierte Meldung an.
 param(
     [ValidateSet('Apply', 'Remove')]
     [string]$Action = 'Apply'
@@ -26,7 +27,7 @@ $collections = @(
 
 Start-Transcript -Path $logFile -Force | Out-Null
 try {
-    Write-Output "Aktion: $Action, Konto: $([System.Security.Principal.WindowsIdentity]::GetCurrent().Name)"
+    Write-Output "Action: $Action, account: $([System.Security.Principal.WindowsIdentity]::GetCurrent().Name)"
 
     # Alte Regeln dieser Gruppe entfernen (andere Gruppen bleiben unberührt).
     foreach ($c in $collections) {
@@ -34,14 +35,14 @@ try {
             -Filter "ParentID='$parent' and InstanceID='$($c.Id)'" -ErrorAction SilentlyContinue
         if ($existing) {
             $existing | Remove-CimInstance
-            Write-Output "Entfernt: $($c.Id)"
+            Write-Output "Removed: $($c.Id)"
         }
     }
 
     if ($Action -eq 'Apply') {
         foreach ($c in $collections) {
             $path = Join-Path $staging $c.File
-            if (-not (Test-Path $path)) { throw "Datei fehlt: $path" }
+            if (-not (Test-Path $path)) { throw "File missing: $path" }
             $xml = Get-Content -Raw -Encoding UTF8 -Path $path
             # Die Bridge erwartet das RuleCollection-XML HTML-kodiert.
             $encoded = [System.Net.WebUtility]::HtmlEncode($xml)
@@ -50,7 +51,7 @@ try {
                 InstanceID = $c.Id
                 Policy     = $encoded
             } | Out-Null
-            Write-Output "Angewendet: $($c.Id)"
+            Write-Output "Applied: $($c.Id)"
         }
 
         # Protokolle vergrößern (Standard: 1 MB, Ringpuffer). AppLocker protokolliert auch
@@ -60,12 +61,12 @@ try {
             try {
                 if ((Get-WinEvent -ListLog $log).MaximumSizeInBytes -lt 16MB) {
                     & wevtutil.exe sl $log "/ms:$(16MB)"
-                    Write-Output "Protokoll vergrößert: $log (Code $LASTEXITCODE)"
+                    Write-Output "Log enlarged: $log (code $LASTEXITCODE)"
                 }
                 # Immer ausgeben, denn last-run.log wird bei jedem Lauf überschrieben.
-                Write-Output "Protokollgröße: $((Get-WinEvent -ListLog $log).MaximumSizeInBytes / 1MB) MB, $log"
+                Write-Output "Log size: $((Get-WinEvent -ListLog $log).MaximumSizeInBytes / 1MB) MB, $log"
             }
-            catch { Write-Output "Protokollgröße nicht geändert: $($_.Exception.Message)" }
+            catch { Write-Output "Log size not changed: $($_.Exception.Message)" }
         }
 
         # Der Dienst "Anwendungsidentität" setzt die Regeln durch.
@@ -77,8 +78,8 @@ try {
     Set-Content -Path $resultFile -Value 'OK' -Encoding UTF8
 }
 catch {
-    Write-Output "FEHLER: $($_.Exception.Message)"
-    Set-Content -Path $resultFile -Value ("FEHLER: " + $_.Exception.Message) -Encoding UTF8
+    Write-Output "ERROR: $($_.Exception.Message)"
+    Set-Content -Path $resultFile -Value ("ERROR: " + $_.Exception.Message) -Encoding UTF8
 }
 finally {
     Stop-Transcript | Out-Null

@@ -4,6 +4,7 @@
 
 use crate::events::{self, EventGroup};
 use crate::policy::{self, Config, Mode};
+use crate::{t, tf};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -48,8 +49,8 @@ pub fn load_config() -> Config {
 }
 
 pub fn save_config(cfg: &Config) -> Result<(), String> {
-    fs::create_dir_all(base_dir()).map_err(|e| format!("Ordner {} nicht anlegbar: {}", base_dir().display(), e))?;
-    fs::write(config_path(), cfg.serialize()).map_err(|e| format!("Konfiguration nicht speicherbar: {}", e))
+    fs::create_dir_all(base_dir()).map_err(|e| tf!(de: "Ordner {} nicht anlegbar: {}", en: "Could not create folder {}: {}", base_dir().display(), e))?;
+    fs::write(config_path(), cfg.serialize()).map_err(|e| tf!(de: "Konfiguration nicht speicherbar: {}", en: "Could not save the configuration: {}", e))
 }
 
 fn hidden(cmd: &mut Command) -> &mut Command {
@@ -61,13 +62,14 @@ fn hidden(cmd: &mut Command) -> &mut Command {
 fn run(program: &str, args: &[&str]) -> Result<String, String> {
     let out = hidden(Command::new(program).args(args))
         .output()
-        .map_err(|e| format!("{} konnte nicht gestartet werden: {}", program, e))?;
+        .map_err(|e| tf!(de: "{} konnte nicht gestartet werden: {}", en: "Could not start {}: {}", program, e))?;
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     if out.status.success() {
         Ok(stdout)
     } else {
-        Err(format!(
-            "{} meldet einen Fehler: {} {}",
+        Err(tf!(
+            de: "{} meldet einen Fehler: {} {}",
+            en: "{} reported an error: {} {}",
             program,
             stdout.trim(),
             String::from_utf8_lossy(&out.stderr).trim()
@@ -111,7 +113,7 @@ Get-LocalUser | ForEach-Object {
     let out = powershell(script)?;
     let users = parse_users(&out);
     if users.is_empty() {
-        return Err("Keine lokalen Konten gefunden.".into());
+        return Err(t!(de: "Keine lokalen Konten gefunden.", en: "No local accounts found.").into());
     }
     Ok(users)
 }
@@ -139,27 +141,27 @@ pub fn parse_users(out: &str) -> Vec<LocalUser> {
 pub fn service_status() -> String {
     match powershell("(Get-Service AppIDSvc).Status") {
         Ok(s) => match s.trim() {
-            "Running" => "läuft".into(),
-            "Stopped" => "gestoppt".into(),
+            "Running" => t!(de: "läuft", en: "running").into(),
+            "Stopped" => t!(de: "gestoppt", en: "stopped").into(),
             other => other.to_string(),
         },
-        Err(_) => "unbekannt".into(),
+        Err(_) => t!(de: "unbekannt", en: "unknown").into(),
     }
 }
 
 /// Prüft die Konfiguration vor dem Anwenden.
 pub fn validate(cfg: &Config, users: &[LocalUser]) -> Result<(), String> {
     if users.is_empty() {
-        return Err("Die Kontenliste ist noch nicht geladen.".into());
+        return Err(t!(de: "Die Kontenliste ist noch nicht geladen.", en: "The account list has not been loaded yet.").into());
     }
     if cfg.restricted_sids.is_empty() {
-        return Err("Es ist noch kein Konto zum Einschränken ausgewählt (Reiter \"Konten\").".into());
+        return Err(t!(de: "Es ist noch kein Konto zum Einschränken ausgewählt (Reiter \"Konten\").", en: "No account has been selected for restriction yet (\"Accounts\" tab).").into());
     }
     if users.iter().any(|u| u.is_tool_user && cfg.is_restricted(&u.sid)) {
-        return Err("Das Konto, unter dem das Tool läuft (deins), kann nicht eingeschränkt werden.".into());
+        return Err(t!(de: "Das Konto, unter dem das Tool läuft (deins), kann nicht eingeschränkt werden.", en: "The account this tool is running as (yours) cannot be restricted.").into());
     }
     if !users.iter().any(|u| u.is_admin && !cfg.is_restricted(&u.sid)) {
-        return Err("Mindestens ein Administrator-Konto muss uneingeschränkt bleiben.".into());
+        return Err(t!(de: "Mindestens ein Administrator-Konto muss uneingeschränkt bleiben.", en: "At least one administrator account must remain unrestricted.").into());
     }
     Ok(())
 }
@@ -173,31 +175,31 @@ pub fn apply(cfg: &Config, users: &[LocalUser], mode: Mode) -> Result<String, St
         .map(|u| u.sid.clone())
         .collect();
     let staging = base_dir().join("staging");
-    fs::create_dir_all(&staging).map_err(|e| format!("Staging-Ordner nicht anlegbar: {}", e))?;
+    fs::create_dir_all(&staging).map_err(|e| tf!(de: "Staging-Ordner nicht anlegbar: {}", en: "Could not create the staging folder: {}", e))?;
     for (col, xml) in policy::build_all(cfg, &unrestricted, mode) {
-        fs::write(staging.join(col.file_name()), xml).map_err(|e| format!("Regeldatei nicht schreibbar: {}", e))?;
+        fs::write(staging.join(col.file_name()), xml).map_err(|e| tf!(de: "Regeldatei nicht schreibbar: {}", en: "Could not write the rule file: {}", e))?;
     }
     run_as_system("Apply")?;
     Ok(match mode {
-        Mode::Audit => "Regeln im Audit-Modus aktiv. Es wird nur protokolliert, nichts blockiert.".into(),
-        Mode::Enforce => "Schutz ist scharf geschaltet. Nicht erlaubte Programme werden blockiert.".into(),
+        Mode::Audit => t!(de: "Regeln im Audit-Modus aktiv. Es wird nur protokolliert, nichts blockiert.", en: "Rules are active in audit mode. Starts are only logged, nothing is blocked.").into(),
+        Mode::Enforce => t!(de: "Schutz ist scharf geschaltet. Nicht erlaubte Programme werden blockiert.", en: "Blocking is on. Programs that are not allowed will be blocked.").into(),
     })
 }
 
 pub fn remove() -> Result<String, String> {
     run_as_system("Remove")?;
-    Ok("Alle SelbstSchutz-Regeln wurden entfernt.".into())
+    Ok(t!(de: "Alle SelbstSchutz-Regeln wurden entfernt.", en: "All SelbstSchutz rules have been removed.").into())
 }
 
 fn run_as_system(action: &str) -> Result<String, String> {
     let dir = base_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("Ordner nicht anlegbar: {}", e))?;
+    fs::create_dir_all(&dir).map_err(|e| tf!(de: "Ordner nicht anlegbar: {}", en: "Could not create folder: {}", e))?;
     let script = dir.join("apply.ps1");
     let result = dir.join("result.txt");
     // Mit BOM schreiben, damit Windows PowerShell 5.1 die Datei als UTF-8 liest.
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(APPLY_PS1.as_bytes());
-    fs::write(&script, bytes).map_err(|e| format!("apply.ps1 nicht schreibbar: {}", e))?;
+    fs::write(&script, bytes).map_err(|e| tf!(de: "apply.ps1 nicht schreibbar: {}", en: "Could not write apply.ps1: {}", e))?;
     let _ = fs::remove_file(&result);
 
     let tr = format!(
@@ -223,13 +225,18 @@ fn wait_for_result(path: &PathBuf) -> Result<String, String> {
                 return if text.starts_with("OK") {
                     Ok(text)
                 } else {
-                    Err(format!("{} (Details: {})", text, base_dir().join("last-run.log").display()))
+                    Err(tf!(
+                        de: "Die Regeln konnten nicht geändert werden: {} (Details: {})",
+                        en: "Could not change the rules: {} (details: {})",
+                        text.trim_start_matches("ERROR: "),
+                        base_dir().join("last-run.log").display()
+                    ))
                 };
             }
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    Err("Zeitüberschreitung: Die SYSTEM-Aufgabe hat nicht geantwortet.".into())
+    Err(t!(de: "Zeitüberschreitung: Die SYSTEM-Aufgabe hat nicht geantwortet.", en: "Timed out: the SYSTEM task did not respond.").into())
 }
 
 pub fn read_events() -> Result<Vec<EventGroup>, String> {

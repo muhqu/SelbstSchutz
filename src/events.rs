@@ -306,7 +306,7 @@ mod tests {
 
         let zoom = crate::policy::presets().into_iter().find(|r| r.label == "Zoom").unwrap();
         assert!(groups[0].is_covered_by(&zoom));
-        let microsoft = crate::policy::presets().into_iter().find(|r| r.label == "Microsoft (alle Produkte)").unwrap();
+        let microsoft = crate::policy::presets().into_iter().find(|r| r.label == "Microsoft (all products)").unwrap();
         assert!(!groups[0].is_covered_by(&microsoft));
         let mut ms = groups[0].clone();
         ms.fqbn = parse_fqbn(&format!(r"{}\MICROSOFT OFFICE\SETUP.EXE\16.0.0.0", crate::policy::PUBLISHER_MICROSOFT));

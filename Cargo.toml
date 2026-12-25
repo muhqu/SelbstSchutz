@@ -2,7 +2,7 @@
 name = "selbstschutz"
 version = "0.1.0"
 edition = "2021"
-description = "Sperrt heruntergeladene Programme für ausgewählte Windows-Konten (AppLocker, auch unter Windows 11 Home)"
+description = "Blocks downloaded programs for selected Windows accounts (AppLocker, also on Windows 11 Home)"
 license = "MIT"
 
 [lib]

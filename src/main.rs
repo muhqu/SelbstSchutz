@@ -14,12 +14,13 @@
 
 #[cfg(windows)]
 fn main() {
+    selbstschutz::i18n::init();
     gui::run();
 }
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("SelbstSchutz läuft nur unter Windows.");
+    eprintln!("SelbstSchutz only runs on Windows.");
 }
 
 #[cfg(windows)]
@@ -34,6 +35,7 @@ mod gui {
     use selbstschutz::events::EventGroup;
     use selbstschutz::policy::{self, AllowRule, Collection, Config, ExceptionKind, Mode};
     use selbstschutz::system::{self, LocalUser};
+    use selbstschutz::{t, tf};
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::mpsc::{channel, Receiver, Sender};
@@ -120,19 +122,37 @@ mod gui {
     /// Gewünschte Fenstergröße (Innenfläche) bei 100 % Zoom.
     const WINDOW_SIZE: (i32, i32) = (1060, 780);
 
-    const USER_COLUMNS: &[(&str, i32)] = &[("Konto", 220), ("Eingeschränkt", 110), ("Typ", 120), ("Hinweis", 420)];
-    const EXC_COLUMNS: &[(&str, i32)] = &[("Art", 100), ("Bezeichnung", 260), ("Regel", 560)];
-    const AUDIT_COLUMNS: &[(&str, i32)] = &[
-        ("Zuletzt", 135),
-        ("Anz.", 45),
-        ("Konto", 110),
-        ("Status", 110),
-        ("Datei", 170),
-        ("Art", 75),
-        ("Herausgeber", 210),
-        ("Produkt / Version", 170),
-        ("Pfad", 400),
-    ];
+    fn user_columns() -> [(&'static str, i32); 4] {
+        [
+            (t!(de: "Konto", en: "Account"), 220),
+            (t!(de: "Eingeschränkt", en: "Restricted"), 110),
+            (t!(de: "Typ", en: "Type"), 120),
+            (t!(de: "Hinweis", en: "Note"), 420),
+        ]
+    }
+
+    fn exc_columns() -> [(&'static str, i32); 3] {
+        [
+            (t!(de: "Art", en: "Type"), 100),
+            (t!(de: "Bezeichnung", en: "Name"), 260),
+            (t!(de: "Regel", en: "Rule"), 560),
+        ]
+    }
+
+    fn audit_columns() -> [(&'static str, i32); 9] {
+        [
+            (t!(de: "Zuletzt", en: "Last seen"), 135),
+            (t!(de: "Anz.", en: "Count"), 50),
+            (t!(de: "Konto", en: "Account"), 110),
+            ("Status", 110),
+            (t!(de: "Datei", en: "File"), 170),
+            (t!(de: "Art", en: "Type"), 75),
+            (t!(de: "Herausgeber", en: "Publisher"), 210),
+            (t!(de: "Produkt / Version", en: "Product / version"), 170),
+            (t!(de: "Pfad", en: "Path"), 400),
+        ]
+    }
+
 
     struct App {
         c: Controls,
@@ -148,16 +168,16 @@ mod gui {
     // ------------------------------------------------------------------
 
     pub fn run() {
-        std::panic::set_hook(Box::new(|info| report_fatal(&format!("Unerwarteter Programmfehler:\n\n{}", info))));
+        std::panic::set_hook(Box::new(|info| report_fatal(&tf!(de: "Unerwarteter Programmfehler:\n\n{}", en: "Unexpected program error:\n\n{}", info))));
 
         if let Err(e) = nwg::init() {
-            report_fatal(&format!("Windows-Steuerelemente konnten nicht initialisiert werden: {:?}", e));
+            report_fatal(&tf!(de: "Windows-Steuerelemente konnten nicht initialisiert werden: {:?}", en: "Could not initialize the Windows controls: {:?}", e));
             return;
         }
 
         let mut c = Controls::default();
         if let Err(e) = build_controls(&mut c) {
-            report_fatal(&format!("Die Oberfläche konnte nicht erstellt werden: {:?}", e));
+            report_fatal(&tf!(de: "Die Oberfläche konnte nicht erstellt werden: {:?}", en: "Could not create the user interface: {:?}", e));
             return;
         }
 
@@ -165,7 +185,7 @@ mod gui {
         let fonts = match build_fonts() {
             Ok(f) => f,
             Err(e) => {
-                report_fatal(&format!("Die Schrift konnte nicht geladen werden: {:?}", e));
+                report_fatal(&tf!(de: "Die Schrift konnte nicht geladen werden: {:?}", en: "Could not load the font: {:?}", e));
                 return;
             }
         };
@@ -232,7 +252,7 @@ mod gui {
             dpi::center_window(hwnd as _, WINDOW_SIZE);
         }
         nwg::Notice::builder().parent(&c.window).build(&mut c.notice)?;
-        nwg::StatusBar::builder().parent(&c.window).text("Bereit").build(&mut c.status)?;
+        nwg::StatusBar::builder().parent(&c.window).text(t!(de: "Bereit", en: "Ready")).build(&mut c.status)?;
 
         nwg::ImageFrame::builder()
             .parent(&c.window)
@@ -250,30 +270,43 @@ mod gui {
             .build(&mut c.header)?;
 
         nwg::TabsContainer::builder().parent(&c.window).position((10, 40)).size((1040, 620)).build(&mut c.tabs)?;
-        nwg::Tab::builder().text("Übersicht").parent(&c.tabs).build(&mut c.tab_overview)?;
-        nwg::Tab::builder().text("Konten").parent(&c.tabs).build(&mut c.tab_accounts)?;
-        nwg::Tab::builder().text("Ausnahmen").parent(&c.tabs).build(&mut c.tab_exceptions)?;
+        nwg::Tab::builder().text(t!(de: "Übersicht", en: "Overview")).parent(&c.tabs).build(&mut c.tab_overview)?;
+        nwg::Tab::builder().text(t!(de: "Konten", en: "Accounts")).parent(&c.tabs).build(&mut c.tab_accounts)?;
+        nwg::Tab::builder().text(t!(de: "Ausnahmen", en: "Exceptions")).parent(&c.tabs).build(&mut c.tab_exceptions)?;
         nwg::Tab::builder().text("Audit").parent(&c.tabs).build(&mut c.tab_audit)?;
 
         // --- Übersicht ---
-        let steps = "So gehst du vor:\r\n\
+        let steps = t!(
+            de: "So gehst du vor:\r\n\
             1. Reiter \"Konten\": das gewünschte Konto auswählen und \"Einschränken\" klicken (es muss ein Standardkonto sein).\r\n\
             2. \"Audit-Modus anwenden\": Es wird nur protokolliert, was blockiert würde. Ein paar Tage normal arbeiten lassen.\r\n\
             3. Reiter \"Audit\": blockierte Programme prüfen und Gewolltes erlauben.\r\n\
-            4. \"Scharf schalten\": Ab jetzt starten nur noch installierte Programme und deine Ausnahmen.";
+            4. \"Scharf schalten\": Ab jetzt starten nur noch installierte Programme und deine Ausnahmen.",
+            en: "How to get started:\r\n\
+                 1. \"Accounts\" tab: select the account and click \"Restrict\" (it must be a standard account).\r\n\
+                 2. \"Apply audit mode\": only logs what would be blocked. Let the account be used normally for a few days.\r\n\
+                 3. \"Audit\" tab: review the blocked programs and allow the ones you want.\r\n\
+                 4. \"Turn on blocking\": from now on, only installed programs and your exceptions will start."
+        );
         nwg::Label::builder().parent(&c.tab_overview).text(steps).v_align(nwg::VTextAlign::Top).position((10, 10)).size((1000, 90)).build(&mut c.ov_steps)?;
-        nwg::Button::builder().parent(&c.tab_overview).text("Audit-Modus anwenden").position((10, 110)).size((190, 32)).build(&mut c.btn_audit)?;
-        nwg::Button::builder().parent(&c.tab_overview).text("Scharf schalten").position((210, 110)).size((190, 32)).build(&mut c.btn_enforce)?;
-        nwg::Button::builder().parent(&c.tab_overview).text("Schutz entfernen").position((410, 110)).size((190, 32)).build(&mut c.btn_remove)?;
+        nwg::Button::builder().parent(&c.tab_overview).text(t!(de: "Audit-Modus anwenden", en: "Apply audit mode")).position((10, 110)).size((190, 32)).build(&mut c.btn_audit)?;
+        nwg::Button::builder().parent(&c.tab_overview).text(t!(de: "Scharf schalten", en: "Turn on blocking")).position((210, 110)).size((190, 32)).build(&mut c.btn_enforce)?;
+        nwg::Button::builder().parent(&c.tab_overview).text(t!(de: "Schutz entfernen", en: "Remove protection")).position((410, 110)).size((190, 32)).build(&mut c.btn_remove)?;
         nwg::CheckBox::builder()
             .parent(&c.tab_overview)
-            .text("Missbrauchte Windows-Bordmittel sperren (mshta, wscript, cscript, regsvr32, MSBuild …)")
+            .text(t!(
+                de: "Missbrauchte Windows-Bordmittel sperren (mshta, wscript, cscript, regsvr32, MSBuild …)",
+                en: "Block Windows tools that are often abused (mshta, wscript, cscript, regsvr32, MSBuild …)"
+            ))
             .position((10, 155))
             .size((800, 24))
             .build(&mut c.chk_lolbins)?;
         nwg::CheckBox::builder()
             .parent(&c.tab_overview)
-            .text("Neue Freigaben sofort anwenden (praktisch, wenn du direkt im eingeschränkten Konto etwas freigibst)")
+            .text(t!(
+                de: "Neue Freigaben sofort anwenden (praktisch, wenn du direkt im eingeschränkten Konto etwas freigibst)",
+                en: "Apply new exceptions immediately (handy when you allow something while the restricted account is signed in)"
+            ))
             .position((10, 182))
             .size((800, 24))
             .build(&mut c.chk_autoapply)?;
@@ -281,93 +314,100 @@ mod gui {
 
         // --- Konten ---
         build_list(&c.tab_accounts, &mut c.lv_users)?;
-        add_columns(&c.lv_users, USER_COLUMNS);
-        nwg::Button::builder().parent(&c.tab_accounts).text("Einschränken").position((10, 500)).size((160, 32)).build(&mut c.btn_restrict)?;
-        nwg::Button::builder().parent(&c.tab_accounts).text("Nicht einschränken").position((180, 500)).size((160, 32)).build(&mut c.btn_unrestrict)?;
-        nwg::Button::builder().parent(&c.tab_accounts).text("Neu laden").position((350, 500)).size((160, 32)).build(&mut c.btn_reload_users)?;
+        add_columns(&c.lv_users, &user_columns());
+        nwg::Button::builder().parent(&c.tab_accounts).text(t!(de: "Einschränken", en: "Restrict")).position((10, 500)).size((160, 32)).build(&mut c.btn_restrict)?;
+        nwg::Button::builder().parent(&c.tab_accounts).text(t!(de: "Nicht einschränken", en: "Remove restriction")).position((180, 500)).size((160, 32)).build(&mut c.btn_unrestrict)?;
+        nwg::Button::builder().parent(&c.tab_accounts).text(t!(de: "Neu laden", en: "Reload")).position((350, 500)).size((160, 32)).build(&mut c.btn_reload_users)?;
 
         // --- Ausnahmen ---
         build_list(&c.tab_exceptions, &mut c.lv_exc)?;
-        add_columns(&c.lv_exc, EXC_COLUMNS);
-        nwg::Button::builder().parent(&c.tab_exceptions).text("Entfernen").position((10, 400)).size((160, 32)).build(&mut c.btn_exc_remove)?;
+        add_columns(&c.lv_exc, &exc_columns());
+        nwg::Button::builder().parent(&c.tab_exceptions).text(t!(de: "Entfernen", en: "Remove")).position((10, 400)).size((160, 32)).build(&mut c.btn_exc_remove)?;
         nwg::Button::builder()
             .parent(&c.tab_exceptions)
-            .text("Vorlagen ergänzen (Microsoft, Zoom)")
+            .text(t!(de: "Vorlagen ergänzen (Microsoft, Zoom)", en: "Add presets (Microsoft, Zoom)"))
             .position((180, 400))
             .size((300, 32))
             .build(&mut c.btn_presets)?;
         nwg::Label::builder()
             .parent(&c.tab_exceptions)
-            .text("Pfadregel (nur für Ordner, in die das eingeschränkte Konto NICHT schreiben kann, z. B. D:\\Software\\*):")
+            .text(t!(
+                de: "Pfadregel (nur für Ordner, in die das eingeschränkte Konto NICHT schreiben kann, z. B. D:\\Software\\*):",
+                en: "Path rule (only for folders the restricted account can NOT write to, e.g. D:\\Software\\*):"
+            ))
             .position((10, 445))
             .size((900, 22))
             .build(&mut c.lbl_path)?;
         nwg::TextInput::builder()
             .parent(&c.tab_exceptions)
-            .placeholder_text(Some("Bezeichnung"))
+            .placeholder_text(Some(t!(de: "Bezeichnung", en: "Name")))
             .position((10, 470))
             .size((220, 26))
             .build(&mut c.txt_path_label)?;
         nwg::TextInput::builder()
             .parent(&c.tab_exceptions)
-            .placeholder_text(Some("Pfad, z. B. D:\\Software\\*"))
+            .placeholder_text(Some(t!(de: "Pfad, z. B. D:\\Software\\*", en: "Path, e.g. D:\\Software\\*")))
             .position((240, 470))
             .size((500, 26))
             .build(&mut c.txt_path)?;
-        nwg::Button::builder().parent(&c.tab_exceptions).text("Hinzufügen").position((750, 468)).size((140, 30)).build(&mut c.btn_path_add)?;
+        nwg::Button::builder().parent(&c.tab_exceptions).text(t!(de: "Hinzufügen", en: "Add")).position((750, 468)).size((140, 30)).build(&mut c.btn_path_add)?;
         nwg::RadioButton::builder()
             .parent(&c.tab_exceptions)
-            .text("Programme")
+            .text(t!(de: "Programme", en: "Programs"))
             .flags(nwg::RadioButtonFlags::VISIBLE | nwg::RadioButtonFlags::GROUP | nwg::RadioButtonFlags::TAB_STOP)
             .check_state(nwg::RadioButtonState::Checked)
             .position((10, 505))
             .size((110, 24))
             .build(&mut c.rb_exe)?;
-        nwg::RadioButton::builder().parent(&c.tab_exceptions).text("Skripte").position((130, 505)).size((110, 24)).build(&mut c.rb_script)?;
-        nwg::RadioButton::builder().parent(&c.tab_exceptions).text("Installer").position((250, 505)).size((110, 24)).build(&mut c.rb_msi)?;
+        nwg::RadioButton::builder().parent(&c.tab_exceptions).text(t!(de: "Skripte", en: "Scripts")).position((130, 505)).size((110, 24)).build(&mut c.rb_script)?;
+        nwg::RadioButton::builder().parent(&c.tab_exceptions).text(t!(de: "Installer", en: "Installers")).position((250, 505)).size((110, 24)).build(&mut c.rb_msi)?;
 
         // --- Audit ---
         nwg::CheckBox::builder()
             .parent(&c.tab_audit)
-            .text("Nur angemeldetes Konto")
+            .text(t!(de: "Nur angemeldetes Konto", en: "Signed-in account only"))
             .check_state(nwg::CheckBoxState::Checked)
             .position((10, 10))
             .size((300, 24))
             .build(&mut c.chk_only_session)?;
         nwg::CheckBox::builder()
             .parent(&c.tab_audit)
-            .text("Bereits erlaubte ausblenden")
+            .text(t!(de: "Bereits erlaubte ausblenden", en: "Hide already allowed"))
             .check_state(nwg::CheckBoxState::Checked)
             .position((320, 10))
             .size((240, 24))
             .build(&mut c.chk_hide_covered)?;
-        nwg::Button::builder().parent(&c.tab_audit).text("Aktualisieren").position((700, 6)).size((140, 30)).build(&mut c.btn_refresh)?;
-        nwg::Button::builder().parent(&c.tab_audit).text("Protokoll leeren").position((850, 6)).size((140, 30)).build(&mut c.btn_clear)?;
+        nwg::Button::builder().parent(&c.tab_audit).text(t!(de: "Aktualisieren", en: "Refresh")).position((700, 6)).size((140, 30)).build(&mut c.btn_refresh)?;
+        nwg::Button::builder().parent(&c.tab_audit).text(t!(de: "Protokoll leeren", en: "Clear log")).position((850, 6)).size((140, 30)).build(&mut c.btn_clear)?;
         build_list(&c.tab_audit, &mut c.lv_audit)?;
-        add_columns(&c.lv_audit, AUDIT_COLUMNS);
+        add_columns(&c.lv_audit, &audit_columns());
         nwg::Button::builder()
             .parent(&c.tab_audit)
-            .text("Herausgeber + Produkt erlauben")
+            .text(t!(de: "Herausgeber + Produkt erlauben", en: "Allow publisher + product"))
             .position((10, 480))
             .size((240, 32))
             .build(&mut c.btn_allow_pub)?;
         nwg::Button::builder()
             .parent(&c.tab_audit)
-            .text("Herausgeber (alles) erlauben")
+            .text(t!(de: "Herausgeber (alles) erlauben", en: "Allow publisher (everything)"))
             .position((260, 480))
             .size((240, 32))
             .build(&mut c.btn_allow_pub_all)?;
         nwg::Button::builder()
             .parent(&c.tab_audit)
-            .text("Nur diese Datei erlauben")
+            .text(t!(de: "Nur diese Datei erlauben", en: "Allow this file only"))
             .position((510, 480))
             .size((240, 32))
             .build(&mut c.btn_allow_hash)?;
         nwg::Label::builder()
             .parent(&c.tab_audit)
             .text(
-                "\"Herausgeber + Produkt\" erlaubt signierte Software inkl. künftiger Updates. \"Nur diese Datei\" erlaubt genau diese \
+                t!(
+                    de: "\"Herausgeber + Produkt\" erlaubt signierte Software inkl. künftiger Updates. \"Nur diese Datei\" erlaubt genau diese \
                  Version (Hash). Unbekannte, nicht signierte Dateien aus Downloads lieber nicht erlauben!",
+                    en: "\"Publisher + product\" allows signed software including future updates. \"This file only\" allows exactly \
+                         this version (hash). Better not to allow unknown, unsigned files from Downloads!"
+                ),
             )
             .v_align(nwg::VTextAlign::Top)
             .position((10, 520))
@@ -477,15 +517,22 @@ mod gui {
                 self.start_apply(Mode::Audit);
             } else if h == &c.btn_enforce {
                 if self.confirm(
-                    "Scharf schalten?",
-                    "Eingeschränkte Konten können danach nur noch installierte Programme und deine Ausnahmen starten.\r\n\r\n\
+                    t!(de: "Scharf schalten?", en: "Turn on blocking?"),
+                    t!(
+                        de: "Eingeschränkte Konten können danach nur noch installierte Programme und deine Ausnahmen starten.\r\n\r\n\
                      Hast du den Audit-Modus vorher ein paar Tage laufen lassen?",
+                        en: "Restricted accounts will then only be able to start installed programs and your exceptions.\r\n\r\n\
+                             Have you let audit mode run for a few days first?"
+                    ),
                 ) {
                     self.start_apply(Mode::Enforce);
                 }
             } else if h == &c.btn_remove {
-                if self.confirm("Schutz entfernen?", "Alle SelbstSchutz-Regeln werden gelöscht. Die Konten sind danach ungeschützt.") {
-                    self.spawn("Regeln werden entfernt …", || JobResult::Applied(system::remove(), None));
+                if self.confirm(t!(de: "Schutz entfernen?", en: "Remove protection?"), t!(
+                    de: "Alle SelbstSchutz-Regeln werden gelöscht. Die Konten sind danach ungeschützt.",
+                    en: "All SelbstSchutz rules will be deleted. The accounts will no longer be protected."
+                )) {
+                    self.spawn(t!(de: "Regeln werden entfernt …", en: "Removing rules …"), || JobResult::Applied(system::remove(), None));
                 }
             } else if h == &c.chk_lolbins {
                 let on = is_checked(&c.chk_lolbins);
@@ -508,7 +555,7 @@ mod gui {
                     let mut s = self.state.borrow_mut();
                     policy::presets().into_iter().filter(|p| s.cfg.add_exception(p.clone())).count()
                 };
-                self.status_ok(&format!("{} Vorlage(n) ergänzt.", added));
+                self.status_ok(&tf!(de: "{} Vorlage(n) ergänzt.", en: "{} preset(s) added.", added));
                 if added > 0 {
                     self.changed();
                 }
@@ -519,8 +566,8 @@ mod gui {
             } else if h == &c.btn_refresh {
                 self.refresh_events();
             } else if h == &c.btn_clear {
-                if self.confirm("Protokoll leeren?", "Alle AppLocker-Ereignisse werden gelöscht.") {
-                    self.spawn("Protokoll wird geleert …", || JobResult::LogsCleared(system::clear_logs()));
+                if self.confirm(t!(de: "Protokoll leeren?", en: "Clear log?"), t!(de: "Alle AppLocker-Ereignisse werden gelöscht.", en: "All AppLocker events will be deleted.")) {
+                    self.spawn(t!(de: "Protokoll wird geleert …", en: "Clearing log …"), || JobResult::LogsCleared(system::clear_logs()));
                 }
             } else if h == &c.btn_allow_pub {
                 self.allow_from_audit(AuditAllow::PublisherProduct);
@@ -551,7 +598,7 @@ mod gui {
         }
 
         fn status_err(&self, text: &str) {
-            self.c.status.set_text(0, &format!("Fehler: {}", text.replace(['\r', '\n'], " ")));
+            self.c.status.set_text(0, &tf!(de: "Fehler: {}", en: "Error: {}", text.replace(['\r', '\n'], " ")));
         }
 
         // ---------- Hintergrundaufgaben ----------
@@ -569,15 +616,15 @@ mod gui {
         }
 
         fn refresh_users(&self) {
-            self.spawn("Konten werden geladen …", || JobResult::Users(system::list_users()));
+            self.spawn(t!(de: "Konten werden geladen …", en: "Loading accounts …"), || JobResult::Users(system::list_users()));
         }
 
         fn refresh_service(&self) {
-            self.spawn("Dienststatus wird geprüft …", || JobResult::Service(system::service_status()));
+            self.spawn(t!(de: "Dienststatus wird geprüft …", en: "Checking service status …"), || JobResult::Service(system::service_status()));
         }
 
         fn refresh_events(&self) {
-            self.spawn("Ereignisprotokoll wird gelesen …", || JobResult::Events(system::read_events()));
+            self.spawn(t!(de: "Ereignisprotokoll wird gelesen …", en: "Reading event log …"), || JobResult::Events(system::read_events()));
         }
 
         fn start_apply(&self, mode: Mode) {
@@ -589,7 +636,7 @@ mod gui {
                 self.error(&e);
                 return;
             }
-            self.spawn("Regeln werden als SYSTEM angewendet …", move || {
+            self.spawn(t!(de: "Regeln werden als SYSTEM angewendet …", en: "Applying rules as SYSTEM …"), move || {
                 JobResult::Applied(system::apply(&cfg, &users, mode), Some(mode))
             });
         }
@@ -609,8 +656,9 @@ mod gui {
                                 if let Some(u) = users.iter().find(|u| u.is_session_user && !u.is_tool_user && !u.is_admin) {
                                     s.cfg.set_restricted(&u.sid, true);
                                     s.dirty = true;
-                                    msg = Some(format!(
-                                        "Vorschlag: Konto \"{}\" einschränken. Bitte im Reiter \"Konten\" prüfen.",
+                                    msg = Some(tf!(
+                                        de: "Vorschlag: Konto \"{}\" einschränken. Bitte im Reiter \"Konten\" prüfen.",
+                                        en: "Suggestion: restrict account \"{}\". Please check the \"Accounts\" tab.",
                                         u.name
                                     ));
                                 }
@@ -622,10 +670,10 @@ mod gui {
                             self.save();
                             self.status_ok(&m);
                         } else {
-                            self.status_ok("Bereit");
+                            self.status_ok(t!(de: "Bereit", en: "Ready"));
                         }
                     }
-                    JobResult::Users(Err(e)) => self.status_err(&format!("Konten: {}", e)),
+                    JobResult::Users(Err(e)) => self.status_err(&tf!(de: "Konten: {}", en: "Accounts: {}", e)),
                     JobResult::Service(sv) => self.state.borrow_mut().service = sv,
                     JobResult::Applied(Ok(msg), mode) => {
                         {
@@ -640,12 +688,12 @@ mod gui {
                     JobResult::Applied(Err(e), _) => self.error(&e),
                     JobResult::Events(Ok(groups)) => {
                         self.state.borrow_mut().groups = groups;
-                        self.status_ok("Ereignisprotokoll aktualisiert.");
+                        self.status_ok(t!(de: "Ereignisprotokoll aktualisiert.", en: "Event log refreshed."));
                     }
-                    JobResult::Events(Err(e)) => self.status_err(&format!("Ereignisprotokoll: {}", e)),
+                    JobResult::Events(Err(e)) => self.status_err(&tf!(de: "Ereignisprotokoll: {}", en: "Event log: {}", e)),
                     JobResult::LogsCleared(Ok(())) => {
                         self.state.borrow_mut().groups.clear();
-                        self.status_ok("Ereignisprotokolle geleert.");
+                        self.status_ok(t!(de: "Ereignisprotokolle geleert.", en: "Event logs cleared."));
                     }
                     JobResult::LogsCleared(Err(e)) => self.error(&e),
                 }
@@ -697,21 +745,24 @@ mod gui {
 
         fn set_selected_user_restricted(&self, restrict: bool) {
             let Some(row) = self.c.lv_users.selected_item() else {
-                self.status_err("Bitte zuerst ein Konto in der Liste auswählen.");
+                self.status_err(t!(de: "Bitte zuerst ein Konto in der Liste auswählen.", en: "Please select an account in the list first."));
                 return;
             };
             let Some(user) = self.state.borrow().users.get(row).cloned() else { return };
             if restrict && user.is_tool_user {
-                self.error("Das Konto, unter dem das Tool läuft (deins), kann nicht eingeschränkt werden.");
+                self.error(t!(de: "Das Konto, unter dem das Tool läuft (deins), kann nicht eingeschränkt werden.", en: "The account this tool is running as (yours) cannot be restricted."));
                 return;
             }
             if restrict
                 && user.is_admin
                 && !self.confirm(
-                    "Administrator einschränken?",
-                    &format!(
-                        "\"{}\" ist Administrator. Admins können die Sperre per Rechteerhöhung umgehen.\r\n\r\n\
+                    t!(de: "Administrator einschränken?", en: "Restrict an administrator?"),
+                    &tf!(
+                        de: "\"{}\" ist Administrator. Admins können die Sperre per Rechteerhöhung umgehen.\r\n\r\n\
                          Besser: das Konto in den Windows-Einstellungen zum Standardkonto machen.\r\n\r\nTrotzdem einschränken?",
+                        en: "\"{}\" is an administrator. Admins can bypass the block by elevating.\r\n\r\n\
+                                 Better: change the account to a standard account in Windows Settings.\r\n\r\n\
+                                 Restrict it anyway?",
                         user.name
                     ),
                 )
@@ -719,11 +770,12 @@ mod gui {
                 return;
             }
             self.state.borrow_mut().cfg.set_restricted(&user.sid, restrict);
-            self.status_ok(&format!(
-                "Konto \"{}\" wird {}eingeschränkt.",
-                user.name,
-                if restrict { "" } else { "nicht mehr " }
-            ));
+            let msg = if restrict {
+                tf!(de: "Konto \"{}\" wird eingeschränkt.", en: "Account \"{}\" will be restricted.", user.name)
+            } else {
+                tf!(de: "Konto \"{}\" wird nicht mehr eingeschränkt.", en: "Account \"{}\" will no longer be restricted.", user.name)
+            };
+            self.status_ok(&msg);
             self.changed();
         }
 
@@ -731,7 +783,7 @@ mod gui {
 
         fn remove_selected_exception(&self) {
             let Some(row) = self.c.lv_exc.selected_item() else {
-                self.status_err("Bitte zuerst eine Ausnahme in der Liste auswählen.");
+                self.status_err(t!(de: "Bitte zuerst eine Ausnahme in der Liste auswählen.", en: "Please select an exception in the list first."));
                 return;
             };
             let removed = {
@@ -743,7 +795,7 @@ mod gui {
                 }
             };
             if let Some(r) = removed {
-                self.status_ok(&format!("Ausnahme \"{}\" entfernt.", r.label));
+                self.status_ok(&tf!(de: "Ausnahme \"{}\" entfernt.", en: "Exception \"{}\" removed.", r.label));
                 self.changed();
             }
         }
@@ -751,13 +803,16 @@ mod gui {
         fn add_path_rule(&self) {
             let path = self.c.txt_path.text().trim().to_string();
             if path.is_empty() {
-                self.status_err("Bitte einen Pfad eingeben.");
+                self.status_err(t!(de: "Bitte einen Pfad eingeben.", en: "Please enter a path."));
                 return;
             }
             let upper = path.to_uppercase();
             if upper == "*" || upper.contains("\\USERS\\") || upper.contains("%OSDRIVE%\\USERS") || upper.contains("APPDATA") || upper.contains("DOWNLOADS")
             {
-                self.error("Dieser Pfad liegt im Benutzerbereich. Eine Pfadregel dort würde den Schutz aushebeln.");
+                self.error(t!(
+                    de: "Dieser Pfad liegt im Benutzerbereich. Eine Pfadregel dort würde den Schutz aushebeln.",
+                    en: "This path is in a user-writable area. A path rule there would defeat the protection."
+                ));
                 return;
             }
             let collection = if radio_on(&self.c.rb_script) {
@@ -777,10 +832,10 @@ mod gui {
             if added {
                 self.c.txt_path.set_text("");
                 self.c.txt_path_label.set_text("");
-                self.status_ok("Pfadregel hinzugefügt.");
+                self.status_ok(t!(de: "Pfadregel hinzugefügt.", en: "Path rule added."));
                 self.changed();
             } else {
-                self.status_ok("Diese Pfadregel gibt es schon.");
+                self.status_ok(t!(de: "Diese Pfadregel gibt es schon.", en: "This path rule already exists."));
             }
         }
 
@@ -796,14 +851,18 @@ mod gui {
                     .and_then(|i| s.groups.get(i).cloned())
             };
             let Some(g) = group else {
-                self.status_err("Bitte zuerst einen Eintrag in der Liste auswählen.");
+                self.status_err(t!(de: "Bitte zuerst einen Eintrag in der Liste auswählen.", en: "Please select an entry in the list first."));
                 return;
             };
             let rule = match how {
                 AuditAllow::Hash => {
                     if g.hash.is_empty() {
-                        self.error("Die Datei wurde nicht gefunden oder ist nicht lesbar, daher lässt sich kein Hash berechnen. \
-                             Wurde sie gelöscht oder verschoben? Dann bitte erneut starten lassen und hier \"Aktualisieren\" klicken.");
+                        self.error(t!(
+                            de: "Die Datei wurde nicht gefunden oder ist nicht lesbar, daher lässt sich kein Hash berechnen. \
+                             Wurde sie gelöscht oder verschoben? Dann bitte erneut starten lassen und hier \"Aktualisieren\" klicken.",
+                            en: "The file was not found or cannot be read, so its hash cannot be calculated. Was it deleted or moved? Then have \
+                                 it started again and click \"Refresh\" here."
+                        ));
                         return;
                     }
                     AllowRule {
@@ -814,12 +873,16 @@ mod gui {
                 }
                 AuditAllow::PublisherProduct | AuditAllow::PublisherAll => {
                     let Some(f) = g.fqbn.clone() else {
-                        self.error("Diese Datei ist nicht signiert. Möglich ist nur \"Nur diese Datei erlauben\".");
+                        self.error(t!(de: "Diese Datei ist nicht signiert. Möglich ist nur \"Nur diese Datei erlauben\".", en: "This file is not signed. The only option is \"Allow this file only\"."));
                         return;
                     };
                     let block_lolbins = self.state.borrow().cfg.block_lolbins;
                     if g.collection == Collection::Exe && block_lolbins && policy::is_microsoft_lolbin(&f.publisher, &f.binary) {
-                        self.error("Dieses Windows-Bordmittel wird oft missbraucht und bleibt trotz Microsoft-Freigabe gesperrt. Möglich ist nur \"Nur diese Datei erlauben\".");
+                        self.error(t!(
+                            de: "Dieses Windows-Bordmittel wird oft missbraucht und bleibt trotz Microsoft-Freigabe gesperrt. Möglich ist nur \"Nur diese Datei erlauben\".",
+                            en: "This Windows tool is often abused and stays blocked even if Microsoft is allowed. The only option is \"Allow \
+                                 this file only\"."
+                        ));
                         return;
                     }
                     let all = matches!(how, AuditAllow::PublisherAll) || f.product.trim().is_empty();
@@ -827,9 +890,14 @@ mod gui {
                         && (g.collection == Collection::Script || !block_lolbins)
                         && f.publisher.to_uppercase().contains("MICROSOFT")
                         && !self.confirm(
-                            "Wirklich alles von Microsoft erlauben?",
-                            "Das würde jedes von Microsoft signierte Programm erlauben – auch Werkzeuge, die Angreifer missbrauchen. \
+                            t!(de: "Wirklich alles von Microsoft erlauben?", en: "Really allow everything from Microsoft?"),
+                            t!(
+                                de: "Das würde jedes von Microsoft signierte Programm erlauben – auch Werkzeuge, die Angreifer missbrauchen. \
                              Besser: \"Herausgeber + Produkt\".\r\n\r\nTrotzdem fortfahren?",
+                                en: "This would allow every program signed by Microsoft, including tools that attackers abuse. Better: \"Publisher \
+                                     + product\".\r\n\r\n\
+                                     Continue anyway?"
+                            ),
                         )
                     {
                         return;
@@ -846,10 +914,10 @@ mod gui {
             let desc = rule.describe();
             let added = self.state.borrow_mut().cfg.add_exception(rule);
             if added {
-                self.status_ok(&format!("Erlaubt: {}", desc));
+                self.status_ok(&tf!(de: "Erlaubt: {}", en: "Allowed: {}", desc));
                 self.changed();
             } else {
-                self.status_ok("Diese Ausnahme gibt es schon.");
+                self.status_ok(t!(de: "Diese Ausnahme gibt es schon.", en: "This exception already exists."));
             }
         }
 
@@ -880,19 +948,19 @@ mod gui {
             let text = {
                 let s = self.state.borrow();
                 let mode = match s.cfg.applied {
-                    None => "Schutz: AUS",
-                    Some(Mode::Audit) => "Schutz: Audit-Modus",
-                    Some(Mode::Enforce) => "Schutz: AKTIV",
+                    None => t!(de: "Schutz: AUS", en: "Protection: OFF"),
+                    Some(Mode::Audit) => t!(de: "Schutz: Audit-Modus", en: "Protection: audit mode"),
+                    Some(Mode::Enforce) => t!(de: "Schutz: AKTIV", en: "Protection: ON"),
                 };
-                let mut parts = vec![mode.to_string(), format!("Dienst AppIDSvc: {}", s.service)];
+                let mut parts = vec![mode.to_string(), tf!(de: "Dienst AppIDSvc: {}", en: "AppIDSvc service: {}", s.service)];
                 if let Some(u) = s.users.iter().find(|u| u.is_session_user) {
-                    parts.push(format!("Angemeldet: {}", u.name));
+                    parts.push(tf!(de: "Angemeldet: {}", en: "Signed in: {}", u.name));
                 }
                 if let Some(u) = s.users.iter().find(|u| u.is_tool_user) {
-                    parts.push(format!("Tool läuft als: {}", u.name));
+                    parts.push(tf!(de: "Tool läuft als: {}", en: "Tool running as: {}", u.name));
                 }
                 if s.dirty && s.cfg.applied.is_some() {
-                    parts.push("Änderungen noch nicht angewendet!".to_string());
+                    parts.push(t!(de: "Änderungen noch nicht angewendet!", en: "Changes not applied yet!").to_string());
                 }
                 parts.join("   |   ")
             };
@@ -902,17 +970,19 @@ mod gui {
         fn refresh_overview(&self) {
             let (lolbins, autoapply, info) = {
                 let s = self.state.borrow();
-                let mut lines = vec![format!(
-                    "Aktueller Modus: {}",
-                    s.cfg.applied.map(|m| m.label()).unwrap_or("kein Schutz aktiv")
+                let mut lines = vec![tf!(
+                    de: "Aktueller Modus: {}",
+                    en: "Current mode: {}",
+                    s.cfg.applied.map(|m| m.label()).unwrap_or(t!(de: "kein Schutz aktiv", en: "no protection active"))
                 )];
                 let restricted: Vec<String> =
                     s.users.iter().filter(|u| s.cfg.is_restricted(&u.sid)).map(|u| u.name.clone()).collect();
-                lines.push(format!(
-                    "Eingeschränkte Konten: {}",
-                    if restricted.is_empty() { "noch keine".to_string() } else { restricted.join(", ") }
+                lines.push(tf!(
+                    de: "Eingeschränkte Konten: {}",
+                    en: "Restricted accounts: {}",
+                    if restricted.is_empty() { t!(de: "noch keine", en: "none yet").to_string() } else { restricted.join(", ") }
                 ));
-                lines.push(format!("Ausnahmen: {}", s.cfg.exceptions.len()));
+                lines.push(tf!(de: "Ausnahmen: {}", en: "Exceptions: {}", s.cfg.exceptions.len()));
                 let admins: Vec<String> = s
                     .users
                     .iter()
@@ -921,20 +991,29 @@ mod gui {
                     .collect();
                 if !admins.is_empty() {
                     lines.push(String::new());
-                    lines.push(format!(
-                        "ACHTUNG: {} ist Administrator und kann die Sperre umgehen. Bitte zum Standardkonto machen \
+                    lines.push(tf!(
+                        de: "ACHTUNG: {} ist Administrator und kann die Sperre umgehen. Bitte zum Standardkonto machen \
                          (Einstellungen > Konten > Andere Benutzer).",
+                        en: "WARNING: restricted administrators can bypass the block: {}. Please change to a standard account (Settings > \
+                                 Accounts > Other users).",
                         admins.join(", ")
                     ));
                 }
                 if s.dirty && s.cfg.applied.is_some() && !s.cfg.auto_apply {
                     lines.push(String::new());
-                    lines.push("Es gibt Änderungen, die noch nicht angewendet sind. Zum Anwenden den gewünschten Modus erneut klicken.".into());
+                    lines.push(t!(
+                        de: "Es gibt Änderungen, die noch nicht angewendet sind. Zum Anwenden den gewünschten Modus erneut klicken.",
+                        en: "Some changes have not been applied yet. Click the mode you want again to apply them."
+                    ).into());
                 }
                 lines.push(String::new());
                 lines.push(
-                    "Hinweis: Neu angelegte Windows-Konten sind automatisch eingeschränkt, bis du die Regeln erneut anwendest. \
-                     Administratoren sind nie eingeschränkt."
+                    t!(
+                        de: "Hinweis: Neu angelegte Windows-Konten sind automatisch eingeschränkt, bis du die Regeln erneut anwendest. \
+                     Administratoren sind nie eingeschränkt.",
+                        en: "Note: newly created Windows accounts are restricted automatically until you apply the rules again. \
+                             Administrators are never restricted."
+                    )
                         .into(),
                 );
                 (s.cfg.block_lolbins, s.cfg.auto_apply, lines.join("\r\n"))
@@ -952,21 +1031,21 @@ mod gui {
                     .map(|u| {
                         let mut notes: Vec<&str> = Vec::new();
                         if u.is_tool_user {
-                            notes.push("du (Tool läuft unter diesem Konto)");
+                            notes.push(t!(de: "du (Tool läuft unter diesem Konto)", en: "you (the tool is running as this account)"));
                         }
                         if u.is_session_user {
-                            notes.push("gerade angemeldet");
+                            notes.push(t!(de: "gerade angemeldet", en: "currently signed in"));
                         }
                         if !u.enabled {
-                            notes.push("deaktiviert");
+                            notes.push(t!(de: "deaktiviert", en: "disabled"));
                         }
                         let restricted = s.cfg.is_restricted(&u.sid);
                         if restricted && u.is_admin {
-                            notes.push("ADMIN – Sperre umgehbar!");
+                            notes.push(t!(de: "ADMIN – Sperre umgehbar!", en: "ADMIN – can bypass the block!"));
                         }
                         vec![
                             u.name.clone(),
-                            if restricted { "Ja".into() } else { "Nein".into() },
+                            if restricted { t!(de: "Ja", en: "Yes").into() } else { t!(de: "Nein", en: "No").into() },
                             if u.is_admin { "Administrator".into() } else { "Standard".into() },
                             notes.join(", "),
                         ]
@@ -1025,13 +1104,13 @@ mod gui {
                         let g = &s.groups[i];
                         let (publisher, product) = match &g.fqbn {
                             Some(f) => (policy::short_publisher(&f.publisher), format!("{} {}", f.product, f.version)),
-                            None => ("nicht signiert".to_string(), String::new()),
+                            None => (t!(de: "nicht signiert", en: "not signed").to_string(), String::new()),
                         };
                         vec![
                             g.last_time.clone(),
                             g.count.to_string(),
                             user_name(&g.user_sid),
-                            if g.enforced { "blockiert".into() } else { "würde blockiert".into() },
+                            if g.enforced { t!(de: "blockiert", en: "blocked").into() } else { t!(de: "würde blockiert", en: "would be blocked").into() },
                             g.file_name(),
                             g.collection.label().to_string(),
                             publisher,
@@ -1048,7 +1127,7 @@ mod gui {
             self.c.tab_audit.set_text(&if count > 0 { format!("Audit ({})", count) } else { "Audit".to_string() });
             self.c
                 .chk_only_session
-                .set_text(&format!("Nur angemeldetes Konto ({})", session_name.unwrap_or_else(|| "?".into())));
+                .set_text(&tf!(de: "Nur angemeldetes Konto ({})", en: "Signed-in account only ({})", session_name.unwrap_or_else(|| "?".into())));
         }
 
         // ---------- Layout ----------
@@ -1069,9 +1148,9 @@ mod gui {
                 dpi::delete_font(old.0.handle as _);
                 dpi::delete_font(old.1.handle as _);
             }
-            scale_columns(&self.c.lv_users, USER_COLUMNS);
-            scale_columns(&self.c.lv_exc, EXC_COLUMNS);
-            scale_columns(&self.c.lv_audit, AUDIT_COLUMNS);
+            scale_columns(&self.c.lv_users, &user_columns());
+            scale_columns(&self.c.lv_exc, &exc_columns());
+            scale_columns(&self.c.lv_audit, &audit_columns());
             dpi::move_to_suggested(hwnd, suggested);
             self.layout();
         }
@@ -1162,9 +1241,9 @@ mod gui {
 
     fn report_fatal(msg: &str) {
         eprintln!("{}", msg);
-        let log = std::env::temp_dir().join("selbstschutz-fehler.txt");
+        let log = std::env::temp_dir().join("selbstschutz-error.txt");
         let _ = std::fs::write(&log, msg);
-        message_box(&format!("{}\n\n(Gespeichert unter {})", msg, log.display()));
+        message_box(&tf!(de: "{}\n\n(Gespeichert unter {})", en: "{}\n\n(Saved to {})", msg, log.display()));
     }
 
     fn message_box(msg: &str) {
@@ -1173,7 +1252,7 @@ mod gui {
             fn MessageBoxW(hwnd: *mut core::ffi::c_void, text: *const u16, caption: *const u16, utype: u32) -> i32;
         }
         let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let (text, caption) = (wide(msg), wide("SelbstSchutz – Fehler"));
+        let (text, caption) = (wide(msg), wide(t!(de: "SelbstSchutz – Fehler", en: "SelbstSchutz – Error")));
         // 0x10 = MB_ICONERROR
         unsafe {
             MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), 0x10);
