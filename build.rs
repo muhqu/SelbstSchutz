@@ -12,11 +12,11 @@ fn main() {
 
         // Produkt- und Dateiversion übernimmt winresource aus Cargo.toml.
         winresource::WindowsResource::new()
-            .set_language(0x0407) // Deutsch
+            .set_language(0x0409) // Englisch; die Texte sind sprachneutral
             .set("ProductName", "SelbstSchutz")
             .set("FileDescription", "SelbstSchutz") // Programmname im UAC-Dialog
             .set("CompanyName", "Mathias Leppich")
-            .set("LegalCopyright", "Copyright (c) 2026 Mathias Leppich, MIT-Lizenz")
+            .set("LegalCopyright", "Copyright (c) 2026 Mathias Leppich, MIT License")
             .set("OriginalFilename", "selbstschutz.exe")
             .set("InternalName", "selbstschutz")
             .compile()

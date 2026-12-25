@@ -21,6 +21,8 @@
 //! * Neu angelegte Konten sind automatisch eingeschränkt, bis die Regeln mit
 //!   ihnen als "nicht eingeschränkt" neu angewendet werden.
 
+use crate::{t, tf};
+
 pub const SID_EVERYONE: &str = "S-1-1-0";
 pub const SID_ADMINS: &str = "S-1-5-32-544";
 
@@ -111,8 +113,8 @@ impl Mode {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Audit => "Audit-Modus (nur protokollieren)",
-            Mode::Enforce => "Erzwungen (blockiert)",
+            Mode::Audit => t!(de: "Audit-Modus (nur protokollieren)", en: "Audit mode (log only)"),
+            Mode::Enforce => t!(de: "Erzwungen (blockiert)", en: "Enforced (blocking)"),
         }
     }
     fn key(self) -> &'static str {
@@ -160,10 +162,10 @@ impl Collection {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Collection::Exe => "Programm",
-            Collection::Msi => "Installer",
-            Collection::Script => "Skript",
-            Collection::Appx => "App-Paket",
+            Collection::Exe => t!(de: "Programm", en: "Program"),
+            Collection::Msi => t!(de: "Installer", en: "Installer"),
+            Collection::Script => t!(de: "Skript", en: "Script"),
+            Collection::Appx => t!(de: "App-Paket", en: "App package"),
         }
     }
     fn key(self) -> &'static str {
@@ -219,15 +221,15 @@ impl AllowRule {
     pub fn describe(&self) -> String {
         match &self.kind {
             ExceptionKind::Publisher { publisher, product } => {
-                let prod = if product == "*" { "alle Produkte".to_string() } else { product.clone() };
-                format!("Herausgeber: {} / {}", short_publisher(publisher), prod)
+                let prod = if product == "*" { t!(de: "alle Produkte", en: "all products").to_string() } else { product.clone() };
+                tf!(de: "Herausgeber: {} / {}", en: "Publisher: {} / {}", short_publisher(publisher), prod)
             }
             ExceptionKind::Hash { hash, file_name, .. } => {
                 let h = normalize_hash(hash);
                 let short = if h.len() > 12 { &h[..12] } else { &h[..] };
-                format!("Datei: {} (SHA256 {}…)", file_name, short)
+                tf!(de: "Datei: {} (SHA256 {}…)", en: "File: {} (SHA256 {}…)", file_name, short)
             }
-            ExceptionKind::Path { path } => format!("Pfad: {}", path),
+            ExceptionKind::Path { path } => tf!(de: "Pfad: {}", en: "Path: {}", path),
         }
     }
 }
@@ -266,10 +268,10 @@ pub fn presets() -> Vec<AllowRule> {
         kind: ExceptionKind::Publisher { publisher: publisher.to_string(), product: "*".to_string() },
     };
     vec![
-        p("Microsoft (alle Produkte)", Collection::Exe, PUBLISHER_MICROSOFT),
-        p("Microsoft (alle Installer)", Collection::Msi, PUBLISHER_MICROSOFT),
+        p(t!(de: "Microsoft (alle Produkte)", en: "Microsoft (all products)"), Collection::Exe, PUBLISHER_MICROSOFT),
+        p(t!(de: "Microsoft (alle Installer)", en: "Microsoft (all installers)"), Collection::Msi, PUBLISHER_MICROSOFT),
         p("Zoom", Collection::Exe, "O=ZOOM VIDEO COMMUNICATIONS, INC., L=SAN JOSE, S=CALIFORNIA, C=US"),
-        p("Zoom (neuer Firmenname)", Collection::Exe, "O=ZOOM COMMUNICATIONS, INC., L=SAN JOSE, S=CALIFORNIA, C=US"),
+        p(t!(de: "Zoom (neuer Firmenname)", en: "Zoom (new company name)"), Collection::Exe, "O=ZOOM COMMUNICATIONS, INC., L=SAN JOSE, S=CALIFORNIA, C=US"),
     ]
 }
 
@@ -300,7 +302,7 @@ impl Config {
 
     /// Einfaches, tab-getrenntes Textformat (keine Abhängigkeiten nötig).
     pub fn serialize(&self) -> String {
-        let mut out = String::from("# SelbstSchutz-Konfiguration – wird vom Tool verwaltet\nversion\t1\n");
+        let mut out = String::from(t!(de: "# SelbstSchutz-Konfiguration – wird vom Tool verwaltet\nversion\t1\n", en: "# SelbstSchutz configuration – managed by the tool\nversion\t1\n"));
         out += &format!("applied\t{}\n", self.applied.map(|m| m.key()).unwrap_or("none"));
         out += &format!("lolbins\t{}\n", if self.block_lolbins { 1 } else { 0 });
         out += &format!("autoapply\t{}\n", if self.auto_apply { 1 } else { 0 });
@@ -336,6 +338,7 @@ impl Config {
             applied: None,
             auto_apply: true,
         };
+        let presets = presets();
         for line in text.lines() {
             let line = line.trim_end_matches('\r');
             if line.starts_with('#') || line.trim().is_empty() {
@@ -362,7 +365,12 @@ impl Config {
                         ("path", _) => ExceptionKind::Path { path: f[4].to_string() },
                         _ => continue,
                     };
-                    cfg.add_exception(AllowRule { label, collection, kind });
+                    let mut rule = AllowRule { label, collection, kind };
+                    // Vorlagen in der aktuellen Sprache anzeigen, auch wenn sie in einer anderen gespeichert wurden.
+                    if let Some(preset) = presets.iter().find(|p| p.id() == rule.id()) {
+                        rule.label = preset.label.clone();
+                    }
+                    cfg.add_exception(rule);
                 }
                 _ => {}
             }
@@ -397,9 +405,9 @@ pub fn build_collection(col: Collection, cfg: &Config, unrestricted_sids: &[Stri
     };
 
     let add_full_access =|rules: &mut Vec<String>| {
-        rules.push(path_rule(c, "Administratoren: alle Dateien", SID_ADMINS, "*", &[]));
+        rules.push(path_rule(c, t!(de: "Administratoren: alle Dateien", en: "Administrators: all files"), SID_ADMINS, "*", &[]));
         for sid in &unrestricted {
-            rules.push(path_rule(c, &format!("Nicht eingeschränktes Konto {}: alle Dateien", sid), sid, "*", &[]));
+            rules.push(path_rule(c, &tf!(de: "Nicht eingeschränktes Konto {}: alle Dateien", en: "Unrestricted account {}: all files", sid), sid, "*", &[]));
         }
     };
 
@@ -409,14 +417,14 @@ pub fn build_collection(col: Collection, cfg: &Config, unrestricted_sids: &[Stri
             if col == Collection::Exe && cfg.block_lolbins {
                 exceptions.extend_from_slice(LOLBINS);
             }
-            path_rules.push(path_rule(c, "Jeder: Windows-Ordner", SID_EVERYONE, r"%WINDIR%\*", &exceptions));
-            path_rules.push(path_rule(c, "Jeder: Programme-Ordner", SID_EVERYONE, r"%PROGRAMFILES%\*", &[]));
+            path_rules.push(path_rule(c, t!(de: "Jeder: Windows-Ordner", en: "Everyone: Windows folder"), SID_EVERYONE, r"%WINDIR%\*", &exceptions));
+            path_rules.push(path_rule(c, t!(de: "Jeder: Programme-Ordner", en: "Everyone: Program Files folder"), SID_EVERYONE, r"%PROGRAMFILES%\*", &[]));
             add_full_access(&mut path_rules);
         }
         Collection::Msi => {
             path_rules.push(path_rule(
                 c,
-                "Jeder: zwischengespeicherte Windows-Installer (Reparatur/Updates)",
+                t!(de: "Jeder: zwischengespeicherte Windows-Installer (Reparatur/Updates)", en: "Everyone: cached Windows installers (repairs/updates)"),
                 SID_EVERYONE,
                 r"%WINDIR%\Installer\*",
                 &[],
@@ -424,12 +432,12 @@ pub fn build_collection(col: Collection, cfg: &Config, unrestricted_sids: &[Stri
             add_full_access(&mut path_rules);
         }
         Collection::Appx => {
-            publisher_rules.push(publisher_rule(c, "Jeder: alle signierten App-Pakete", SID_EVERYONE, "*", "*", "0.0.0.0", ""));
+            publisher_rules.push(publisher_rule(c, t!(de: "Jeder: alle signierten App-Pakete", en: "Everyone: all signed app packages"), SID_EVERYONE, "*", "*", "0.0.0.0", ""));
         }
     }
 
     for r in cfg.exceptions.iter().filter(|r| r.collection == col) {
-        let name = format!("Ausnahme: {}", r.label);
+        let name = tf!(de: "Ausnahme: {}", en: "Exception: {}", r.label);
         match &r.kind {
             ExceptionKind::Publisher { publisher, product } => {
                 // Freigaben addieren sich: Ohne diese Ausnahmen würde eine Microsoft-Regel
@@ -632,7 +640,7 @@ mod tests {
         assert!(xml.contains("mshta.exe"));
         assert!(xml.contains(r#"Data="0xABCDEF01""#));
         assert!(xml.contains("Tool &amp; Co &lt;x&gt;"));
-        assert!(xml.contains("Ausnahme: Microsoft (alle Produkte)"));
+        assert!(xml.contains("Exception: Microsoft (all products)"));
     }
 
     #[test]
@@ -641,7 +649,7 @@ mod tests {
         assert!(xml.contains("EnforcementMode=\"Enabled\""));
         assert!(xml.contains(r"%WINDIR%\Installer\*"));
         assert!(!xml.contains("%PROGRAMFILES%"));
-        assert!(xml.contains("Microsoft (alle Installer)"));
+        assert!(xml.contains("Microsoft (all installers)"));
         assert!(!xml.contains("ZOOM"), "Exe-Ausnahmen gehören nicht in Msi");
         assert!(!xml.contains("<Exceptions>"));
     }
@@ -667,7 +675,7 @@ mod tests {
     fn microsoft_rule_keeps_lolbins_blocked() {
         let rule_of = |c: &Config| {
             let xml = build_collection(Collection::Exe, c, &[], Mode::Enforce);
-            let start = xml.find("Ausnahme: Microsoft (alle Produkte)").unwrap();
+            let start = xml.find("Exception: Microsoft (all products)").unwrap();
             let end = start + xml[start..].find("</FilePublisherRule>").unwrap();
             xml[start..end].to_string()
         };
@@ -711,6 +719,12 @@ mod tests {
         assert_eq!(parsed, c);
         let mut p2 = parsed.clone();
         assert!(!p2.add_exception(c.exceptions[0].clone()));
+    }
+
+    #[test]
+    fn preset_labels_follow_language() {
+        let cfg = Config::parse(&format!("rule\texe\tpublisher\tMicrosoft (alle Produkte)\t{}\t*\n", PUBLISHER_MICROSOFT));
+        assert_eq!(cfg.exceptions[0].label, "Microsoft (all products)");
     }
 
     #[test]

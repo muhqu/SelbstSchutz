@@ -1,7 +1,7 @@
 # Baut und testet bei jedem Push und Pull Request.
 # Ein Tag wie "v0.1.0" erzeugt zusätzlich einen Release-Entwurf auf GitHub.
 #
-# Signiert wird erst, wenn SignPath eingerichtet ist (siehe README, "Veröffentlichen").
+# Signiert wird erst, wenn SignPath eingerichtet ist (siehe README.de.md, "Veröffentlichen").
 # Bis dahin entstehen unsignierte Releases.
 name: Build
 
@@ -114,6 +114,6 @@ jobs:
           Compress-Archive -Path dist/* -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $zip" | Out-File SHA256SUMS.txt -Encoding ascii
-          $notes = if ($env:SIGNING -eq 'true') { 'Die EXE ist digital signiert.' }
-                   else { 'Die EXE ist nicht signiert. Windows zeigt beim Start „Unbekannter Herausgeber“ an.' }
+          $notes = if ($env:SIGNING -eq 'true') { 'The EXE is digitally signed.' }
+                   else { 'The EXE is not signed. Windows will show "Unknown publisher" when you start it.' }
           gh release create $env:GITHUB_REF_NAME $zip SHA256SUMS.txt --draft --verify-tag --generate-notes --notes $notes

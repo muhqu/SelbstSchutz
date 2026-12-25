@@ -6,5 +6,6 @@
 //! sonst nicht ohne Rechteerhöhung starten (Fehler 740).
 
 pub mod events;
+pub mod i18n;
 pub mod policy;
 pub mod system;

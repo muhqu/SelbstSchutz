@@ -1,80 +1,87 @@
 ![SelbstSchutz](resources/banner-2000x160.png)
 
+**English** | [Deutsch](README.de.md)
+
 # SelbstSchutz
 
-Ein kleines Windows-Tool mit Oberfläche, das für ausgewählte Konten das Starten
-von heruntergeladenen Programmen sperrt. Gedacht für Familien-PCs: Ein
-eingeschränktes Konto darf nur noch installierte Software starten (plus Ausnahmen wie Teams
-und Zoom). Eine `setup.exe` aus dem Download-Ordner, eine `.exe` im ZIP-Anhang oder
-auf dem USB-Stick wird blockiert.
+A small Windows tool with a graphical interface that stops selected accounts from starting
+downloaded programs. It is made for family PCs: a restricted account can only start installed
+software (plus exceptions such as Teams and Zoom). A `setup.exe` from the Downloads folder, an `.exe`
+in a ZIP attachment or on a USB stick is blocked. The name is German for “self-protection”.
 
-Technisch nutzt das Tool **AppLocker**. Die Regeln werden über die MDM-WMI-Bridge
-gesetzt (`root\cimv2\mdm\dmmap`, AppLocker-CSP). Dadurch klappt es auch unter
-**Windows 11 Home**, wo es keinen Richtlinien-Editor gibt.
+Under the hood, the tool uses **AppLocker**. It sets the rules through the MDM WMI bridge
+(`root\cimv2\mdm\dmmap`, AppLocker CSP). This also works on **Windows 11 Home**, which has no
+policy editor.
 
-Die Oberfläche besteht aus nativen Windows-Steuerelementen (Win32 über
-`native-windows-gui`). Windows zeichnet sie selbst, wie jeden Systemdialog. Es braucht
-also keine Grafikkarte, kein OpenGL und kein DirectX. Das Tool läuft in jeder VM,
-per Remotedesktop und auf jedem PC. Die Visual-C++-Laufzeit ist fest eingebunden
-(`.cargo/config.toml`), es muss nichts nachinstalliert werden.
+The interface consists of native Windows controls (Win32 via `native-windows-gui`). Windows draws
+them itself, like any system dialog, so no graphics card, OpenGL or DirectX is needed. The tool runs in
+any VM, over Remote Desktop and on any PC. The Visual C++ runtime is linked statically
+(`.cargo/config.toml`), so there is nothing else to install.
 
-> **Status:** Erstversion. Die Kernlogik (Regelerzeugung, Ereignis-Parser,
-> Konfiguration) ist mit Unit-Tests abgedeckt. Das Anwenden der Regeln unter
-> Windows 11 Home ist noch nicht in der Praxis bestätigt. Bitte zuerst in einer VM testen.
+> **Status:** First version. The core logic (rule generation, event parser, configuration) is covered
+> by unit tests. Applying the rules on Windows 11 Home has not been confirmed in practice yet.
+> Please test in a VM first.
 
-## Funktionen
+## Features
 
-- **Konten:** Konto auswählen und „Einschränken“ klicken. Admins sind nie eingeschränkt.
-- **Audit-Modus:** Es wird nur protokolliert, was blockiert würde. Ideal für die ersten Tage.
-- **Scharf schalten:** Nicht erlaubte Programme, Installer (MSI) und Skripte werden blockiert.
-- **Audit-Ansicht:** Zeigt blockierte Starts (Datei, Konto, Herausgeber). Freigabe mit einem Klick:
-  - *Herausgeber + Produkt*: signierte Software inkl. künftiger Updates (empfohlen)
-  - *Herausgeber (alles)*: alles von diesem Hersteller (bei Microsoft & Co. zu breit)
-  - *Nur diese Datei*: genau diese Version, per Hash
-- **Ausnahmen:** Vorlagen für alle Microsoft-Produkte und Zoom, Liste aller Freigaben, Pfadregeln für Fortgeschrittene.
-- **Im eingeschränkten Konto nutzbar:** Das Tool verlangt Adminrechte. Beim Start fragt Windows nach
-  einem Admin-Passwort. Danach erkennt das Tool, wer gerade angemeldet ist, und filtert
-  die Audit-Ansicht auf dieses Konto. Mit „Neue Freigaben sofort anwenden“ ist eine Freigabe in
-  wenigen Sekunden aktiv, ohne dass du das Konto wechseln musst.
+- **Accounts:** Select an account and click “Restrict”. Admins are never restricted.
+- **Audit mode:** Only logs what would be blocked. Ideal for the first few days.
+- **Turn on blocking:** Programs, installers (MSI) and scripts that are not allowed are blocked.
+- **Audit view:** Shows blocked starts (file, account, publisher). Allow them with one click:
+  - *Publisher + product*: signed software including future updates (recommended)
+  - *Publisher (everything)*: everything from this vendor (too broad for Microsoft and the like)
+  - *This file only*: exactly this version, by hash
+- **Exceptions:** Presets for all Microsoft products and Zoom, a list of everything you have allowed, and path rules for advanced users.
+- **Usable from the restricted account:** The tool requires admin rights, so Windows asks for an admin
+  password when it starts. The tool then detects who is currently signed in and filters the audit view
+  to that account. With “Apply new exceptions immediately”, an exception is active within a few seconds,
+  without switching accounts.
 
-## Bauen
+## Language
 
-Voraussetzungen auf einem Windows-Rechner:
+The interface is available in English and German. It follows the Windows display language of the admin
+account the tool runs as; any language other than German gets English. To choose the language yourself,
+start the tool with `--lang en` or `--lang de` (for example in the shortcut).
 
-1. Rust mit MSVC-Toolchain: <https://rustup.rs> (installiert bei Bedarf die „Visual Studio Build Tools“)
-2. Im Projektordner:
+## Building
+
+On a Windows machine you need:
+
+1. Rust with the MSVC toolchain: <https://rustup.rs> (installs the “Visual Studio Build Tools” if needed)
+2. In the project folder:
 
 ```powershell
-cargo test            # Unit-Tests der Kernlogik
+cargo test            # unit tests for the core logic
 cargo build --release
 ```
 
-Ergebnis: `target\release\selbstschutz.exe` (eine Datei, keine Laufzeitabhängigkeiten).
+Result: `target\release\selbstschutz.exe` (a single file, no runtime dependencies).
 
-## Veröffentlichen
+## Releasing
 
-GitHub Actions ([build.yml](.github/workflows/build.yml)) baut und testet jeden Push auf `main` und jeden
-Pull Request. Für ein Release die Version in `Cargo.toml` anpassen, `cargo build` ausführen (aktualisiert
-`Cargo.lock`), committen und einen passenden Tag pushen:
+GitHub Actions ([build.yml](.github/workflows/build.yml)) builds and tests every push to `main` and every
+pull request. For a release, update the version in `Cargo.toml`, run `cargo build` (updates `Cargo.lock`),
+commit, and push a matching tag:
 
 ```powershell
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Danach liegt unter „Releases“ ein Entwurf mit ZIP und Prüfsumme, den du von Hand veröffentlichst.
+A draft with the ZIP and checksum then appears under “Releases”, ready for you to publish manually.
 
-Ohne weitere Einrichtung ist die EXE **nicht signiert**. Für die Signatur über
-[SignPath Foundation](https://signpath.org) im GitHub-Repo unter *Settings → Secrets and variables → Actions* anlegen:
+Without further setup, the EXE is **not signed**. To sign it through
+[SignPath Foundation](https://signpath.org), create the following in the GitHub repo under
+*Settings → Secrets and variables → Actions*:
 
-| Art | Name | Inhalt |
+| Kind | Name | Content |
 |---|---|---|
-| Secret | `SIGNPATH_API_TOKEN` | API-Token eines Benutzers mit Submitter-Recht |
-| Variable | `SIGNPATH_ORGANIZATION_ID` | Organisations-ID (schaltet das Signieren ein) |
-| Variable | `SIGNPATH_PROJECT_SLUG` | Projekt-Slug |
-| Variable | `SIGNPATH_POLICY_SLUG` | Slug der Signing Policy |
+| Secret | `SIGNPATH_API_TOKEN` | API token of a user with submitter permission |
+| Variable | `SIGNPATH_ORGANIZATION_ID` | Organization ID (turns signing on) |
+| Variable | `SIGNPATH_PROJECT_SLUG` | Project slug |
+| Variable | `SIGNPATH_POLICY_SLUG` | Signing policy slug |
 
-Artefakt-Konfiguration in SignPath:
+Artifact configuration in SignPath:
 
 ```xml
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
@@ -89,132 +96,135 @@ Artefakt-Konfiguration in SignPath:
 </artifact-configuration>
 ```
 
-## Installieren
+## Installing
 
-Das Programm **muss** in einem Ordner liegen, in den nur Admins schreiben dürfen, sonst würde es
-im eingeschränkten Konto selbst blockiert bzw. könnte manipuliert werden:
+The program **must** be in a folder that only admins can write to. Otherwise it would itself be blocked in
+the restricted account, or could be tampered with:
 
 ```powershell
-# PowerShell als Administrator
+# PowerShell as administrator
 New-Item -ItemType Directory -Force "C:\Program Files\SelbstSchutz" | Out-Null
 Copy-Item .\target\release\selbstschutz.exe "C:\Program Files\SelbstSchutz\"
 ```
 
-Eine Verknüpfung für alle Konten im Startmenü:
-`C:\ProgramData\Microsoft\Windows\Start Menu\Programs\SelbstSchutz.lnk` → Ziel `C:\Program Files\SelbstSchutz\selbstschutz.exe`.
+To add a Start menu shortcut for all accounts, create
+`C:\ProgramData\Microsoft\Windows\Start Menu\Programs\SelbstSchutz.lnk` → target `C:\Program Files\SelbstSchutz\selbstschutz.exe`.
 
-Im selben Ordner legt das Tool auch seine Konfiguration (`config.txt`), die erzeugten Regeln
-(`staging\*.xml`), das SYSTEM-Skript (`apply.ps1`) und das Protokoll des letzten Laufs (`last-run.log`) ab.
+The tool also stores its configuration (`config.txt`), the generated rules (`staging\*.xml`), the SYSTEM
+script (`apply.ps1`) and the log of the last run (`last-run.log`) in this folder.
 
-## Empfohlener Ablauf
+## Recommended steps
 
-1. **Das Konto auf „Standardbenutzer“ stellen** (Einstellungen → Konten → Andere Benutzer →
-   Kontotyp ändern). Ein Administrator kann die Sperre per Rechteerhöhung umgehen.
-2. Tool starten → Reiter **Konten** → das Konto auswählen → **Einschränken**.
-3. **Audit-Modus anwenden.** Das Konto ein paar Tage ganz normal benutzen.
-4. Reiter **Audit** → gewollte Programme (Zoom, Druckertool, …) erlauben. Unbekanntes aus
-   Downloads/Temp **nicht** erlauben.
-5. **Scharf schalten.**
-6. Später, wenn etwas blockiert wird: Im eingeschränkten Konto das Tool starten, Admin-Passwort
-   eingeben, im Reiter Audit freigeben, fertig.
+1. **Change the account to “Standard User”** (Settings → Accounts → Other users → Change account type).
+   An administrator can bypass the block by elevating.
+2. Start the tool → **Accounts** tab → select the account → **Restrict**.
+3. **Apply audit mode.** Use the account as usual for a few days.
+4. **Audit** tab → allow the programs you want (Zoom, printer tool, …). Do **not** allow unknown files
+   from Downloads or Temp.
+5. **Turn on blocking.**
+6. Later, when something is blocked: start the tool in the restricted account, enter the admin password,
+   allow the program in the Audit tab, done.
 
-Tipp: Zoom am besten als „Zoom Workplace für alle Benutzer“ (MSI, nach `C:\Program Files`) installieren,
-dann braucht es keine Ausnahme. Die neue Teams-App ist ein MSIX-Paket und läuft über die App-Paket-Regel.
+Tip: Install Zoom as “Zoom Workplace for all users” (MSI, installs to `C:\Program Files`) and you won't need
+an exception. The new Teams app is an MSIX package and is covered by the app package rule.
 
-## Testen in einer VM
+## Testing in a VM
 
-Windows 11 Home hat kein Hyper-V. Nimm VirtualBox oder VMware Workstation (für privat kostenlos) mit
-einer Windows-11-Home-ISO. Dort ein Admin- und ein Standardkonto anlegen und durchspielen:
+Windows 11 Home does not include Hyper-V. Use VirtualBox or VMware Workstation (free for personal use) with a
+Windows 11 Home ISO. Create an admin account and a standard account there, then go through these steps:
 
-- Audit-Modus → im Standardkonto `notepad.exe` (muss gehen) und eine kopierte Exe in Downloads starten
-  → im Tool unter Audit muss sie als „würde blockiert“ auftauchen.
-- Scharf schalten → dieselbe Exe muss mit „Diese App wurde von Ihrem Systemadministrator blockiert“ scheitern.
-- Freigeben per Hash → Exe startet wieder.
-- Schutz entfernen → alles wieder wie vorher.
-- Nach einem Neustart prüfen, ob die Regeln noch greifen.
+- Audit mode → in the standard account, start `notepad.exe` (must work) and an exe copied to Downloads
+  → it must show up in the tool under Audit as “would be blocked”.
+- Turn on blocking → the same exe must fail with a Windows message that the system administrator has blocked the app.
+- Allow it by hash → the exe starts again.
+- Remove protection → everything is back to how it was.
+- After a reboot, check that the rules are still in effect.
 
-## Notfall: Schutz entfernen
+## Emergency: removing the protection
 
-- Normalerweise: Tool starten → **Schutz entfernen**.
-- Admins sind nie eingeschränkt. Du kannst dich also jederzeit mit deinem Konto anmelden.
-- Falls das Tool selbst nicht mehr startet: PowerShell als Administrator:
+- Normally: start the tool → **Remove protection**.
+- Admins are never restricted, so you can always sign in with your own account.
+- If the tool itself no longer starts, use PowerShell as administrator:
 
 ```powershell
 schtasks /Create /TN SelbstSchutz-Remove /SC ONCE /ST 00:00 /RU SYSTEM /F `
   /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \`"C:\Program Files\SelbstSchutz\apply.ps1\`" -Action Remove"
 schtasks /Run /TN SelbstSchutz-Remove
-# ein paar Sekunden warten, dann:
+# wait a few seconds, then:
 schtasks /Delete /TN SelbstSchutz-Remove /F
 ```
 
-## Was die Regeln genau tun
+## What the rules do
 
-| Sammlung | Jeder (S-1-1-0) | Admins & nicht eingeschränkte Konten |
+| Collection | Everyone (S-1-1-0) | Admins & unrestricted accounts |
 |---|---|---|
-| Programme (EXE) | `%WINDIR%\*` (ohne beschreibbare Unterordner und LOLBins), `%PROGRAMFILES%\*`, Ausnahmen | alles |
-| Installer (MSI) | `%WINDIR%\Installer\*` (Reparaturen/Updates), Ausnahmen | alles |
-| Skripte | `%WINDIR%\*` (ohne beschreibbare Unterordner), `%PROGRAMFILES%\*`, Ausnahmen | alles |
-| App-Pakete | alle signierten Pakete (Store-Apps, neues Teams) | – |
+| Programs (EXE) | `%WINDIR%\*` (without writable subfolders and LOLBins), `%PROGRAMFILES%\*`, exceptions | everything |
+| Installers (MSI) | `%WINDIR%\Installer\*` (repairs/updates), exceptions | everything |
+| Scripts | `%WINDIR%\*` (without writable subfolders), `%PROGRAMFILES%\*`, exceptions | everything |
+| App packages | all signed packages (Store apps, new Teams) | – |
 
-- Nicht eingeschränkte Konten bekommen eine eigene Regel über ihre SID. Das ist nötig, weil ein
-  Admin ohne Rechteerhöhung die Administratorengruppe nur als „deny-only“ im Token trägt.
-- **Neu angelegte Konten sind automatisch eingeschränkt**, bis du die Regeln erneut anwendest.
-- Gesperrte „LOLBins“ (abschaltbar): mshta, wscript, cscript, cmstp, regsvr32, MSBuild,
-  InstallUtil, RegAsm, RegSvcs. Sie bleiben auch trotz der Microsoft-Vorlage gesperrt.
-- Die Microsoft-Vorlage erlaubt alle von Microsoft signierten Programme und MSI-Installer, egal in welchem
-  Ordner. Signierte Skripte gehören nicht dazu.
-- Die beiden AppLocker-Ereignisprotokolle werden auf je 16 MB vergrößert. Es sind Ringpuffer: Sind sie
-  voll, überschreibt Windows die ältesten Einträge. Aufräumen ist nicht nötig.
-- Die Regeln liegen in einer eigenen Gruppe `SelbstSchutz`. Andere AppLocker-Gruppen bleiben unangetastet.
+- Each unrestricted account gets its own rule based on its SID. This is necessary because an admin who has
+  not elevated carries the Administrators group in their token only as “deny-only”.
+- **Newly created accounts are restricted automatically** until you apply the rules again.
+- Blocked “LOLBins” (can be turned off): mshta, wscript, cscript, cmstp, regsvr32, MSBuild,
+  InstallUtil, RegAsm, RegSvcs. They stay blocked even with the Microsoft preset.
+- The Microsoft preset allows all programs and MSI installers signed by Microsoft, in any folder.
+  Signed scripts are not included.
+- The two AppLocker event logs are enlarged to 16 MB each. They are ring buffers: when they are full, Windows
+  overwrites the oldest entries. No cleanup is needed.
+- The rules live in their own group, `SelbstSchutz`. Other AppLocker groups are left untouched.
 
-## Grenzen und Risiken
+## Limits and risks
 
-- **Windows 11 Home ist für den AppLocker-CSP nicht offiziell dokumentiert.** Die Methode ist von der
-  Community (u. a. dem Entwickler von Hard_Configurator) getestet. Ein Windows-Update könnte sie brechen.
-  Darum nach großen Feature-Updates kurz testen. Microsoft entwickelt AppLocker nicht weiter, unterstützt es aber.
-- Geschützt ist nur das **Starten** von EXE/MSI/Skripten. Phishing im Browser, gestohlene Passwörter oder
-  Makros in Office-Dokumenten fängt das nicht ab. Bitte SmartScreen und Defender eingeschaltet lassen.
-- Bereits installierte Interpreter (z. B. Python unter `C:\Program Files`) können weiterhin Skripte
-  ausführen. Auf einem Familien-PC meist kein Thema.
-- DLL-Regeln sind bewusst aus (Performance, Stabilität).
-- Store-Apps bleiben erlaubt. Sie sind von Microsoft geprüft und laufen in einer Sandbox.
+- **The AppLocker CSP is not officially documented for Windows 11 Home.** The method has been tested by the
+  community (including the developer of Hard_Configurator). A Windows update could break it, so run a quick
+  test after major feature updates. Microsoft no longer develops AppLocker but still supports it.
+- Only **starting** EXE/MSI/script files is covered. This does not stop phishing in the browser, stolen
+  passwords or macros in Office documents. Please keep SmartScreen and Defender turned on.
+- Interpreters that are already installed (e.g. Python under `C:\Program Files`) can still run scripts.
+  On a family PC this is rarely an issue.
+- DLL rules are deliberately off (performance, stability).
+- Store apps remain allowed. They are vetted by Microsoft and run in a sandbox.
 
-## Projektstruktur
+## Project structure
+
+Comments in the source code are in German.
 
 ```
-src/main.rs     Oberfläche (native Win32-Steuerelemente)
-src/banner.rs   Banner oben im Fenster, skaliert mit der Fensterbreite (resources/banner-2000x160.png)
-src/lib.rs      Bindet die Kernmodule ein (Tests laufen ohne Admin-Manifest)
-src/policy.rs   Konfiguration + AppLocker-XML-Erzeugung (nur std, getestet)
-src/events.rs   Auswertung der AppLocker-Ereignisse 8003/8004/8006/8007 (nur std, getestet)
-src/system.rs   PowerShell/schtasks/wevtutil-Aufrufe, Konten, Anwenden als SYSTEM
-src/apply.ps1   Wird als SYSTEM ausgeführt und schreibt die Regeln in die MDM-WMI-Bridge
-vendor/         native-windows-gui 1.0.13 mit korrigiertem GDI-Handle-Leck (siehe Cargo.toml)
-build.rs        Bettet das Manifest „requireAdministrator“ und die Versionsinfos ein
+src/main.rs     User interface (native Win32 controls)
+src/banner.rs   Banner at the top of the window, scales with its width (resources/banner-2000x160.png)
+src/lib.rs      Pulls in the core modules (tests run without the admin manifest)
+src/i18n.rs     Language selection and the t!/tf! macros for German and English texts
+src/policy.rs   Configuration + AppLocker XML generation (std only, tested)
+src/events.rs   Evaluates AppLocker events 8003/8004/8006/8007 (std only, tested)
+src/system.rs   PowerShell/schtasks/wevtutil calls, accounts, applying as SYSTEM
+src/apply.ps1   Runs as SYSTEM and writes the rules to the MDM WMI bridge
+vendor/         native-windows-gui 1.0.13 with a fixed GDI handle leak (see Cargo.toml)
+build.rs        Embeds the “requireAdministrator” manifest and the version info
 ```
 
 ## Code signing policy
 
-Die Signatur über die SignPath Foundation ist geplant, aber noch nicht aktiv. Bisherige Releases sind
-nicht signiert. Sobald das Projekt aufgenommen ist, gilt:
+Signing through SignPath Foundation is planned but not active yet. Releases so far are not signed. Once the
+project has been accepted, the following applies:
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
 [SignPath Foundation](https://signpath.org).
 
-- Committer und Reviewer: Mathias Leppich
-- Approver (gibt jede Signatur frei): Mathias Leppich
+- Committers and reviewers: Mathias Leppich
+- Approver (approves every signature): Mathias Leppich
 
-Signiert werden nur Dateien, die GitHub Actions aus dem Quellcode dieses Repositorys gebaut hat.
+Only files that GitHub Actions has built from the source code in this repository are signed.
 
-**Datenschutz:** This program will not transfer any information to other networked systems unless
-specifically requested by the user or the person installing or operating it. Konfiguration, Regeln und
-Protokolle bleiben auf dem PC.
+**Privacy:** This program will not transfer any information to other networked systems unless
+specifically requested by the user or the person installing or operating it. Configuration, rules and
+logs stay on the PC.
 
-**Änderungen am System:** SelbstSchutz setzt AppLocker-Regeln und vergrößert die AppLocker-Protokolle.
-Details stehen unter [Was die Regeln genau tun](#was-die-regeln-genau-tun), das Entfernen unter
-[Notfall: Schutz entfernen](#notfall-schutz-entfernen).
+**Changes to the system:** SelbstSchutz sets AppLocker rules and enlarges the AppLocker logs.
+See [What the rules do](#what-the-rules-do) for details and
+[Emergency: removing the protection](#emergency-removing-the-protection) for how to undo this.
 
-## Lizenz
+## License
 
-[MIT](LICENSE). Die mitgelieferte Bibliothek `native-windows-gui` steht ebenfalls unter
+[MIT](LICENSE). The bundled library `native-windows-gui` is also licensed under
 [MIT](vendor/native-windows-gui/LICENSE).
