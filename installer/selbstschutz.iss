@@ -37,6 +37,13 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\{#Exe}
 OutputDir=..\target\installer
 OutputBaseFilename=selbstschutz-setup
+; Nur fürs Signieren (/DUninstallerDir=...): Der Uninstaller steckt komprimiert im Installer und
+; muss deshalb vorher signiert werden. Fehlt in dem Ordner die signierte Datei, legt ISCC dort die
+; unsignierte uninst-*.e32 ab und bricht ab. Ihr Inhalt hängt nicht von den Dateien in dist\ ab.
+#ifdef UninstallerDir
+SignedUninstaller=yes
+SignedUninstallerDir={#UninstallerDir}
+#endif
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"

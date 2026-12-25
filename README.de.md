@@ -81,7 +81,7 @@ Ohne weitere Einrichtung sind Installer und EXE **nicht signiert**. Für die Sig
 | Variable | `SIGNPATH_PROJECT_SLUG` | Projekt-Slug |
 | Variable | `SIGNPATH_POLICY_SLUG` | Slug der Signing Policy |
 
-Standard-Artefakt-Konfiguration in SignPath (für die EXE):
+Standard-Artefakt-Konfiguration in SignPath (für EXE und Uninstaller):
 
 ```xml
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
@@ -92,13 +92,16 @@ Standard-Artefakt-Konfiguration in SignPath (für die EXE):
     <pe-file path="selbstschutz.exe" product-name="SelbstSchutz" product-version="${version}">
       <authenticode-sign/>
     </pe-file>
+    <pe-file path="uninstaller.exe">
+      <authenticode-sign/>
+    </pe-file>
   </zip-file>
 </artifact-configuration>
 ```
 
 Dazu eine zweite Artefakt-Konfiguration mit dem Slug `installer`. Jedes Release braucht deshalb zwei Freigaben
-in SignPath: erst die EXE, dann den Installer, der sie enthält. Die Installer-Konfiguration prüft den
-Produktnamen nicht, weil Inno Setup ihn mit Leerzeichen auffüllt.
+in SignPath: erst EXE und Uninstaller, dann den Installer, der sie enthält. Der Produktname wird nur bei der
+EXE geprüft, weil Inno Setup ihn in den beiden anderen Dateien mit Leerzeichen auffüllt.
 
 ```xml
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">

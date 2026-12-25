@@ -80,7 +80,7 @@ Without further setup, the installer and the EXE are **not signed**. To sign the
 | Variable | `SIGNPATH_PROJECT_SLUG` | Project slug |
 | Variable | `SIGNPATH_POLICY_SLUG` | Signing policy slug |
 
-Default artifact configuration in SignPath (for the EXE):
+Default artifact configuration in SignPath (for the EXE and the uninstaller):
 
 ```xml
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
@@ -91,13 +91,16 @@ Default artifact configuration in SignPath (for the EXE):
     <pe-file path="selbstschutz.exe" product-name="SelbstSchutz" product-version="${version}">
       <authenticode-sign/>
     </pe-file>
+    <pe-file path="uninstaller.exe">
+      <authenticode-sign/>
+    </pe-file>
   </zip-file>
 </artifact-configuration>
 ```
 
 A second artifact configuration with the slug `installer`. Each release therefore needs two approvals in
-SignPath: first the EXE, then the installer that contains it. The installer configuration does not check the
-product name, because Inno Setup pads it with spaces.
+SignPath: first the EXE and the uninstaller, then the installer that contains them. The product name is only
+checked for the EXE, because Inno Setup pads it with spaces in the other two files.
 
 ```xml
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
