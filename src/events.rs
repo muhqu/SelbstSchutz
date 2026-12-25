@@ -304,7 +304,14 @@ mod tests {
         assert_eq!(groups[0].last_time, "2026-12-19 11:00:00");
         assert_eq!(groups[0].file_name(), "ZOOMINSTALLER.EXE");
 
-        let zoom = crate::policy::presets().into_iter().find(|r| r.label == "Zoom").unwrap();
+        let zoom = AllowRule {
+            label: "Zoom".into(),
+            collection: Collection::Exe,
+            kind: ExceptionKind::Publisher {
+                publisher: "O=ZOOM VIDEO COMMUNICATIONS, INC., L=SAN JOSE, S=CALIFORNIA, C=US".into(),
+                product: "*".into(),
+            },
+        };
         assert!(groups[0].is_covered_by(&zoom));
         let microsoft = crate::policy::presets().into_iter().find(|r| r.label == "Microsoft (all products)").unwrap();
         assert!(!groups[0].is_covered_by(&microsoft));

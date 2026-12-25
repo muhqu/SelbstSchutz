@@ -331,7 +331,7 @@ mod gui {
         nwg::Button::builder().parent(&c.tab_exceptions).text(t!(de: "Entfernen", en: "Remove")).position((10, 400)).size((160, 32)).build(&mut c.btn_exc_remove)?;
         nwg::Button::builder()
             .parent(&c.tab_exceptions)
-            .text(t!(de: "Vorlagen ergänzen (Microsoft, Zoom)", en: "Add presets (Microsoft, Zoom)"))
+            .text(t!(de: "Vorlagen ergänzen (Microsoft)", en: "Add presets (Microsoft)"))
             .position((180, 400))
             .size((300, 32))
             .build(&mut c.btn_presets)?;
