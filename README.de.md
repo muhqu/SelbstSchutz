@@ -23,6 +23,15 @@ per Remotedesktop und auf jedem PC. Die Visual-C++-Laufzeit ist fest eingebunden
 > **Status:** Erstversion, unter Windows 11 Home getestet und funktioniert gut. Die Kernlogik
 > (Regelerzeugung, Ereignis-Parser, Konfiguration) ist mit Unit-Tests abgedeckt.
 
+## Wieso?
+
+Wer einen Familien-PC ganz normal benutzt, muss eigentlich **nie** Programme aus dem Internet herunterladen
+und ausführen. Viele Webseiten versprechen aber Word-Vorlagen oder PDF-Dokumente und verlinken als Download
+stattdessen Malware, Adware oder Infostealer. Ohne Erfahrung ist kaum zu erkennen, ob eine Datei wirklich das
+ist, was sie zu sein scheint: `DokumentVorlage_xyz.exe` klingt nach einem Dokument, ist aber ein Programm.
+
+Ich habe SelbstSchutz geschrieben, um meine Familie davor zu schützen.
+
 ## Funktionen
 
 - **Konten:** Konto auswählen und „Einschränken“ klicken. Admins sind nie eingeschränkt.
