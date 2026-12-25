@@ -31,6 +31,7 @@ native-windows-gui = { path = "vendor/native-windows-gui" }
 
 [build-dependencies]
 embed-manifest = "1.4"
+winresource = { version = "0.1.34", default-features = false }
 
 [profile.release]
 opt-level = 3

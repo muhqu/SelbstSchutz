@@ -1,0 +1,119 @@
+# Baut und testet bei jedem Push und Pull Request.
+# Ein Tag wie "v0.1.0" erzeugt zusätzlich einen Release-Entwurf auf GitHub.
+#
+# Signiert wird erst, wenn SignPath eingerichtet ist (siehe README, "Veröffentlichen").
+# Bis dahin entstehen unsignierte Releases.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag muss zur Version in Cargo.toml passen
+        id: version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          $pkg = (cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json).packages |
+            Where-Object name -eq 'selbstschutz'
+          if ($env:GITHUB_REF_NAME -ne "v$($pkg.version)") {
+            throw "Tag $env:GITHUB_REF_NAME passt nicht zu Version $($pkg.version) in Cargo.toml"
+          }
+          "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Tests
+        run: cargo test --release --locked
+
+      - name: Release-Build
+        run: cargo build --release --locked
+
+      - name: Programm und Lizenztexte zusammenstellen
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist/licenses | Out-Null
+          Copy-Item target/release/selbstschutz.exe, LICENSE dist/
+          $meta = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
+          foreach ($p in $meta.packages | Where-Object name -ne 'selbstschutz') {
+            $files = @(Get-ChildItem (Split-Path $p.manifest_path) -File | Where-Object Name -match '^(LICEN[SC]E|COPYING)')
+            if (-not $files) { Write-Warning "Kein Lizenztext in $($p.name) $($p.version) ($($p.license))" }
+            foreach ($f in $files) { Copy-Item $f.FullName "dist/licenses/$($p.name)-$($f.Name)" }
+          }
+
+      - name: Artefakt hochladen
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selbstschutz-unsigned
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: write
+    env:
+      SIGNING: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - name: Unsigniertes Artefakt holen
+        if: env.SIGNING != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: selbstschutz-unsigned
+          path: dist
+
+      # Wartet, bis die Signatur in SignPath von Hand freigegeben wurde (max. 90 Minuten).
+      - name: Mit SignPath signieren
+        if: env.SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(needs.build.outputs.version) }}
+          wait-for-completion-timeout-in-seconds: 5400
+          output-artifact-directory: dist
+
+      - name: Signatur prüfen
+        if: env.SIGNING == 'true'
+        run: |
+          $sig = Get-AuthenticodeSignature dist/selbstschutz.exe
+          $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($sig.Status -ne 'Valid') { throw "Signatur ungültig: $($sig.Status)" }
+
+      - name: Release-Entwurf anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "selbstschutz-$env:GITHUB_REF_NAME-x64.zip"
+          Compress-Archive -Path dist/* -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Out-File SHA256SUMS.txt -Encoding ascii
+          $notes = if ($env:SIGNING -eq 'true') { 'Die EXE ist digital signiert.' }
+                   else { 'Die EXE ist nicht signiert. Windows zeigt beim Start „Unbekannter Herausgeber“ an.' }
+          gh release create $env:GITHUB_REF_NAME $zip SHA256SUMS.txt --draft --verify-tag --generate-notes --notes $notes

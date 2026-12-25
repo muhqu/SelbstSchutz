@@ -51,6 +51,44 @@ cargo build --release
 
 Ergebnis: `target\release\selbstschutz.exe` (eine Datei, keine Laufzeitabhängigkeiten).
 
+## Veröffentlichen
+
+GitHub Actions ([build.yml](.github/workflows/build.yml)) baut und testet jeden Push auf `main` und jeden
+Pull Request. Für ein Release die Version in `Cargo.toml` anpassen, `cargo build` ausführen (aktualisiert
+`Cargo.lock`), committen und einen passenden Tag pushen:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Danach liegt unter „Releases“ ein Entwurf mit ZIP und Prüfsumme, den du von Hand veröffentlichst.
+
+Ohne weitere Einrichtung ist die EXE **nicht signiert**. Für die Signatur über
+[SignPath Foundation](https://signpath.org) im GitHub-Repo unter *Settings → Secrets and variables → Actions* anlegen:
+
+| Art | Name | Inhalt |
+|---|---|---|
+| Secret | `SIGNPATH_API_TOKEN` | API-Token eines Benutzers mit Submitter-Recht |
+| Variable | `SIGNPATH_ORGANIZATION_ID` | Organisations-ID (schaltet das Signieren ein) |
+| Variable | `SIGNPATH_PROJECT_SLUG` | Projekt-Slug |
+| Variable | `SIGNPATH_POLICY_SLUG` | Slug der Signing Policy |
+
+Artefakt-Konfiguration in SignPath:
+
+```xml
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="selbstschutz.exe" product-name="SelbstSchutz" product-version="${version}">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
+```
+
 ## Installieren
 
 Das Programm **muss** in einem Ordner liegen, in den nur Admins schreiben dürfen, sonst würde es
@@ -152,5 +190,31 @@ src/events.rs   Auswertung der AppLocker-Ereignisse 8003/8004/8006/8007 (nur std
 src/system.rs   PowerShell/schtasks/wevtutil-Aufrufe, Konten, Anwenden als SYSTEM
 src/apply.ps1   Wird als SYSTEM ausgeführt und schreibt die Regeln in die MDM-WMI-Bridge
 vendor/         native-windows-gui 1.0.13 mit korrigiertem GDI-Handle-Leck (siehe Cargo.toml)
-build.rs        Bettet das Manifest „requireAdministrator“ ein
+build.rs        Bettet das Manifest „requireAdministrator“ und die Versionsinfos ein
 ```
+
+## Code signing policy
+
+Die Signatur über die SignPath Foundation ist geplant, aber noch nicht aktiv. Bisherige Releases sind
+nicht signiert. Sobald das Projekt aufgenommen ist, gilt:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Committer und Reviewer: Mathias Leppich
+- Approver (gibt jede Signatur frei): Mathias Leppich
+
+Signiert werden nur Dateien, die GitHub Actions aus dem Quellcode dieses Repositorys gebaut hat.
+
+**Datenschutz:** This program will not transfer any information to other networked systems unless
+specifically requested by the user or the person installing or operating it. Konfiguration, Regeln und
+Protokolle bleiben auf dem PC.
+
+**Änderungen am System:** SelbstSchutz setzt AppLocker-Regeln und vergrößert die AppLocker-Protokolle.
+Details stehen unter [Was die Regeln genau tun](#was-die-regeln-genau-tun), das Entfernen unter
+[Notfall: Schutz entfernen](#notfall-schutz-entfernen).
+
+## Lizenz
+
+[MIT](LICENSE). Die mitgelieferte Bibliothek `native-windows-gui` steht ebenfalls unter
+[MIT](vendor/native-windows-gui/LICENSE).
