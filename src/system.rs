@@ -250,13 +250,66 @@ exit 0
         LOG_EXE, LOG_MSI
     );
     let out = powershell(&script)?;
-    Ok(events::group(events::parse_lines(&out)))
+    let mut groups = events::group(events::parse_lines(&out));
+    // Windows lässt das Feld FileHash im Ereignis oft leer. Dann selbst berechnen.
+    for g in groups.iter_mut().filter(|g| g.hash.is_empty()) {
+        g.hash = authenticode_hash(&g.path).unwrap_or_default();
+    }
+    Ok(groups)
 }
 
 pub fn clear_logs() -> Result<(), String> {
     run("wevtutil.exe", &["cl", LOG_EXE])?;
     run("wevtutil.exe", &["cl", LOG_MSI])?;
     Ok(())
+}
+
+/// SHA256, wie ihn AppLocker für Hash-Regeln verwendet: bei EXE/DLL der
+/// Authenticode-Hash (ohne Signatur und Prüfsumme), sonst der ganze Dateiinhalt.
+/// `None`, wenn die Datei fehlt oder nicht lesbar ist.
+#[cfg(windows)]
+pub fn authenticode_hash(path: &str) -> Option<String> {
+    use core::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "wintrust")]
+    extern "system" {
+        fn CryptCATAdminAcquireContext2(
+            admin: *mut *mut c_void,
+            subsystem: *const c_void,
+            algorithm: *const u16,
+            policy: *const c_void,
+            flags: u32,
+        ) -> i32;
+        fn CryptCATAdminCalcHashFromFileHandle2(
+            admin: *mut c_void,
+            file: *mut c_void,
+            len: *mut u32,
+            hash: *mut u8,
+            flags: u32,
+        ) -> i32;
+        fn CryptCATAdminReleaseContext(admin: *mut c_void, flags: u32) -> i32;
+    }
+
+    let file = fs::File::open(path).ok()?;
+    let algorithm: Vec<u16> = "SHA256\0".encode_utf16().collect();
+    let mut hash = [0u8; 32];
+    let mut len = hash.len() as u32;
+    let ok = unsafe {
+        let mut admin = std::ptr::null_mut();
+        if CryptCATAdminAcquireContext2(&mut admin, std::ptr::null(), algorithm.as_ptr(), std::ptr::null(), 0) == 0 {
+            return None;
+        }
+        let ok = CryptCATAdminCalcHashFromFileHandle2(admin, file.as_raw_handle() as *mut c_void, &mut len, hash.as_mut_ptr(), 0);
+        CryptCATAdminReleaseContext(admin, 0);
+        ok
+    };
+    (ok != 0 && len == 32).then(|| hash.iter().map(|b| format!("{:02X}", b)).collect())
+}
+
+#[cfg(not(windows))]
+pub fn authenticode_hash(_path: &str) -> Option<String> {
+    None
 }
 
 pub fn file_len(path: &str) -> u64 {
@@ -288,6 +341,18 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    /// Eine signierte EXE enthält ihren Authenticode-Hash in der eigenen Signatur.
+    #[cfg(windows)]
+    #[test]
+    fn authenticode_hash_matches_embedded_signature() {
+        let path = format!(r"{}\explorer.exe", std::env::var("windir").unwrap());
+        let hash = authenticode_hash(&path).unwrap();
+        let bytes: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&hash[i * 2..i * 2 + 2], 16).unwrap()).collect();
+        let data = fs::read(&path).unwrap();
+        assert!(data.windows(32).any(|w| w == bytes), "{} steht nicht in der Signatur", hash);
+        assert!(authenticode_hash(r"C:\gibt\es\nicht.exe").is_none());
     }
 
     fn users() -> Vec<LocalUser> {

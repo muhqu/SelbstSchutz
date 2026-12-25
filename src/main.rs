@@ -752,7 +752,8 @@ mod gui {
             let rule = match how {
                 AuditAllow::Hash => {
                     if g.hash.is_empty() {
-                        self.error("Für diesen Eintrag ist kein Hash bekannt.");
+                        self.error("Die Datei wurde nicht gefunden oder ist nicht lesbar, daher lässt sich kein Hash berechnen. \
+                             Wurde sie gelöscht oder verschoben? Dann bitte erneut starten lassen und hier \"Aktualisieren\" klicken.");
                         return;
                     }
                     AllowRule {
