@@ -21,6 +21,15 @@ any VM, over Remote Desktop and on any PC. The Visual C++ runtime is linked stat
 > **Status:** First version, tested and working well on Windows 11 Home. The core logic (rule
 > generation, event parser, configuration) is covered by unit tests.
 
+## Why?
+
+Anyone using a family PC for everyday things should **never** really need to download and run programs from
+the internet. But many websites promise Word templates or PDF documents and link to malware, adware or info
+stealers as the download instead. Without experience, it is hard to tell whether a file really is what it
+appears to be: `DocumentTemplate_xyz.exe` sounds like a document, but it is a program.
+
+I wrote SelbstSchutz to protect my family from this.
+
 ## Features
 
 - **Accounts:** Select an account and click “Restrict”. Admins are never restricted.
